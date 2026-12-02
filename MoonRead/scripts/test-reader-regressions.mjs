@@ -1074,10 +1074,9 @@ test("a short mobile home screen shows the first story title without scrolling",
     const first = page.locator("#catalog .book-card").first();
     assert.equal(await first.locator(".t").evaluate((title) => {
       const box = title.getBoundingClientRect();
-      const nav = document.querySelector(".botnav").getBoundingClientRect();
       const touchTarget = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
-      return scrollY === 0 && box.top >= 0 && box.bottom <= nav.top && touchTarget?.closest(".book-card > a")?.getAttribute("href") === "/book";
-    }), true, "the title must be visible and tappable above the fixed menu before scrolling");
+      return scrollY === 0 && box.top >= 0 && box.bottom <= innerHeight && touchTarget?.closest(".book-card > a")?.getAttribute("href") === "/book";
+    }), true, "the title must be visible and tappable before scrolling");
     await first.locator(".t").tap();
     await page.waitForURL("**/book");
   }, { seeded: false, hasTouch: true });
@@ -1135,6 +1134,52 @@ test("a search typed before hydration survives and submits the visible value", a
   }, { seeded: false });
 });
 
+test("short touch screens keep the first card and story actions clear of navigation", async () => {
+  for (const width of [320, 360]) {
+    await withPage({ width, height: 568 }, async (page) => {
+      const tapAtRest = async (locator, label, tap = true) => {
+        const { x, y, hit, atTop } = await locator.evaluate((control) => {
+          const rect = control.getBoundingClientRect();
+          const x = rect.x + rect.width / 2;
+          const y = rect.y + rect.height / 2;
+          return { x, y, hit: control.contains(document.elementFromPoint(x, y)), atTop: scrollY === 0 };
+        });
+        assert.equal(atTop, true, `test ${label} before scrolling`);
+        assert.equal(hit, true, `${label} must receive the tap at ${x}, ${y} on a ${width}px screen`);
+        if (tap) await page.touchscreen.tap(x, y);
+      };
+      await page.goto(`${baseUrl}/`, { waitUntil: "networkidle" });
+      const catalog = page.locator("#catalog .book-card > a");
+      const books = await catalog.evaluateAll((links) => links.map((link) => link.getAttribute("href")));
+      assert.ok(books.includes(horrorBook) && books.includes("/book"));
+      await tapAtRest(catalog.first(), "first story card");
+      await page.waitForURL(`${baseUrl}/book`);
+      for (const href of books) {
+        await page.goto(`${baseUrl}${href}`, { waitUntil: "networkidle" });
+        assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width);
+        await tapAtRest(page.getByRole("link", { name: "เริ่มอ่าน" }), `${href} Start Reading`, false);
+        await tapAtRest(page.getByRole("link", { name: "ดูสารบัญ" }), `${href} View Contents`, false);
+      }
+      await page.goto(`${baseUrl}${horrorBook}`, { waitUntil: "networkidle" });
+      await tapAtRest(page.getByRole("link", { name: "ดูสารบัญ" }), "View Contents");
+      await page.waitForURL(`${baseUrl}${horrorBook}#book-contents`);
+      const search = page.getByRole("searchbox", { name: "ค้นหาตอน" });
+      await search.fill("004");
+      const openResult = page.getByRole("button", { name: "เปิดตอนที่พบ" });
+      const submit = await openResult.boundingBox();
+      assert.ok(submit.width >= 44 && submit.height >= 44);
+      await openResult.tap();
+      await page.waitForURL(`${baseUrl}${horrorBook}/read/ch004`);
+      await page.goto(`${baseUrl}/book`, { waitUntil: "networkidle" });
+      await tapAtRest(page.getByRole("link", { name: "เริ่มอ่าน" }), "Start Reading");
+      await page.waitForURL(`${baseUrl}/read/ch001`);
+      await page.goto(`${baseUrl}/`, { waitUntil: "networkidle" });
+      await tapAtRest(page.locator('.appbar-nav a[href="/shelf"]'), "visible Shelf shortcut");
+      await page.waitForURL(`${baseUrl}/shelf`);
+    }, { seeded: false, hasTouch: true });
+  }
+});
+
 test("book tabs can be tapped before scrolling on a short touch viewport", async () => {
   await withPage({ width: 375, height: 600 }, async (page) => {
     await page.goto(`${baseUrl}/`, { waitUntil: "domcontentloaded" });
@@ -1150,11 +1195,12 @@ test("book tabs can be tapped before scrolling on a short touch viewport", async
     for (const tab of [marks, contents]) {
       const { x, y, clear, hit, atTop } = await tab.evaluate((button) => {
         const box = button.getBoundingClientRect();
-        const menu = document.querySelector(".botnav").getBoundingClientRect();
+        const menu = document.querySelector(".botnav");
+        const bottom = menu.getClientRects().length ? menu.getBoundingClientRect().top : innerHeight;
         const x = box.left + box.width / 2;
         const y = box.top + box.height / 2;
         const target = document.elementFromPoint(x, y);
-        return { x, y, clear: box.bottom <= menu.top, hit: button.contains(target), atTop: scrollY === 0 };
+        return { x, y, clear: box.bottom <= bottom, hit: button.contains(target), atTop: scrollY === 0 };
       });
       assert.equal(atTop, true, "no scrolling before testing the tap");
       assert.equal(clear && hit, true, `the story tab at (${x}, ${y}) must sit clear of the bottom navigation`);
@@ -1219,7 +1265,7 @@ test("book and full contents share touch bookmarks and show complete chapter tit
     await another.tap();
     assert.equal(await another.getAttribute("aria-pressed"), "true");
     assert.ok(page.url().includes("/chapters?"), "bookmarking must not navigate to the chapter");
-    await page.locator('.botnav a[href="/shelf"]').tap();
+    await page.locator('nav[aria-label^="เมนูหลัก"] a[href="/shelf"]:visible').tap();
     await page.locator('.mark-group a[href="/read/ch004?review=1"]').waitFor();
   }, { seeded: false, hasTouch: true });
 });

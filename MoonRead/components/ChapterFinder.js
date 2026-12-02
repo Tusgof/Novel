@@ -46,6 +46,7 @@ export default function ChapterFinder({ chapters: entries, initialSearch, render
   const visible = selectedRange && !query.trim() ? chapters.filter((chapter) => chapterNumber(chapter) >= +selectedRange && chapterNumber(chapter) < +selectedRange + 50) : chapters;
   const matches = filterChapters(visible, query);
   const filtered = recent ? [...matches].reverse() : matches;
+  const canOpenResult = query.trim() && filtered.length === 1 && filtered[0].status === "available";
 
   useEffect(() => {
     if (!ready) return;
@@ -89,12 +90,12 @@ export default function ChapterFinder({ chapters: entries, initialSearch, render
         <form className="searchbox toc-search" action="#chapter-results" method="get" role="search" aria-label="ค้นหาในสารบัญ" onSubmit={(event) => {
           if (!ready || field.current.value !== query) return;
           event.preventDefault();
-          if (query.trim() && filtered.length === 1 && filtered[0].status === "available") event.currentTarget.closest("[data-chapter-finder]").querySelector(chapterLinks)?.click();
+          if (canOpenResult) event.currentTarget.closest("[data-chapter-finder]").querySelector(chapterLinks)?.click();
         }}>
           {recent ? <input type="hidden" name="order" value="recent" /> : null}
           {range !== null ? <input type="hidden" name="range" value={range} /> : null}
           <input ref={field} id={inputId} type="search" name="chapter" defaultValue={new URLSearchParams(initialSearch).get("chapter") || ""} onChange={(e) => update({ chapter: e.target.value })} placeholder="เลขตอนหรือชื่อตอน" aria-label="ค้นหาตอน" />
-          <button type="submit" className="ic clear" aria-label="แสดงผลการค้นหาตอน"><Search size={17} /></button>
+          <button type="submit" className="ic clear" aria-label={ready && canOpenResult ? "เปิดตอนที่พบ" : "แสดงผลการค้นหาตอน"}><Search size={17} /></button>
           {ready && query ? <button type="button" className="ic clear" aria-label="ล้างคำค้นตอน" onClick={() => { field.current.value = ""; update({ chapter: "" }); field.current.focus(); }}><X size={16} /></button> : null}
         </form>
         <select aria-label="เรียงตอน" className="toc-select" disabled={!ready} value={recent ? "recent" : "first"} onChange={(e) => update({ order: e.target.value === "recent" ? "recent" : null })}>
