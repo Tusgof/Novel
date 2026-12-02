@@ -647,6 +647,33 @@ test("search and contents restore results and the visible page after Back", asyn
   }
 });
 
+test("typing in an anchored story contents keeps the keyboard search field in place", async () => {
+  await withPage({ width: 1440, height: 900 }, async (page) => {
+    const story = "/books/ten-day-ultimatum";
+    await page.goto(`${baseUrl}${story}`, { waitUntil: "networkidle" });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.getByRole("link", { name: "ดูสารบัญ" }).press("Enter");
+    const search = page.getByRole("searchbox", { name: "ค้นหาตอน" });
+    await page.waitForFunction(() => document.activeElement?.id === "book-contents" && scrollY > 200);
+    const tab = engine.name() === "webkit" && process.platform === "darwin" ? "Alt+Tab" : "Tab";
+    for (let step = 0; step < 3; step++) await page.keyboard.press(tab);
+    assert.equal(await search.evaluate((input) => document.activeElement === input), true);
+    const initialY = (await search.boundingBox()).y;
+    for (const [key, query] of [["0", "0"], ["0", "00"], ["2", "002"]]) {
+      await page.keyboard.press(key);
+      await page.waitForURL((url) => url.searchParams.get("chapter") === query && url.hash === "#book-contents");
+      await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+      assert.equal(await search.evaluate((input) => document.activeElement === input), true);
+      assert.ok(Math.abs((await search.boundingBox()).y - initialY) <= 2, `typing ${query} must not move the search field`);
+    }
+    await page.keyboard.press("Enter");
+    await page.waitForURL(`${baseUrl}${story}/read/ch002`);
+    await page.goBack();
+    await page.waitForURL((url) => url.searchParams.get("chapter") === "002" && url.hash === "#book-contents");
+    assert.equal(await search.inputValue(), "002");
+  }, { seeded: false });
+});
+
 test("reader keeps the visible paragraph when settings and viewport reflow", async () => {
   await withPage({ width: 390, height: 844 }, async (page) => {
     await page.goto(`${baseUrl}/read/ch002`, { waitUntil: "networkidle" });
