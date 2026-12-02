@@ -344,6 +344,7 @@ html:has(.reader-page .scrim) .skip-content { visibility: hidden; }
 
 .reader-article { max-width: var(--reader-width); margin: 0 auto; padding: 8px 20px 40px; font-family: var(--reader-font-family); font-size: var(--reader-font-size); line-height: var(--reader-line-height); }
 .reader-paragraph { margin: 0 0 var(--reader-paragraph-spacing); white-space: pre-line; word-break: normal; overflow-wrap: break-word; }
+.reader-name { white-space: nowrap; }
 .reader-paragraph.dialogue { padding-left: 1em; }
 .reader-paragraph.aside { font-style: italic; opacity: .85; }
 .reader-title { font-size: 1.4em; font-weight: 700; margin: 0 0 .6em; }
@@ -384,6 +385,8 @@ html:has(.reader-page .scrim) { overflow: hidden; scrollbar-gutter: stable; }
 .sheet-head strong { font-size: 18px; }
 .sheet-head span { display: block; color: var(--muted); font-size: 13px; margin-top: 4px; }
 .sheet .searchbox { min-width: 0; }
+.toc-bookmarks-toggle { flex: none; align-self: flex-start; display: inline-flex; align-items: center; gap: 8px; min-height: 44px; margin-top: 8px; padding: 0 12px; border: 1px solid var(--line-strong); border-radius: var(--r-sm); background: transparent; color: inherit; }
+.toc-bookmarks-toggle[aria-pressed="true"] { background: var(--acc-wash); border-color: var(--acc); }
 .sheet-toc { position: relative; margin-top: 12px; overflow-y: auto; overscroll-behavior: contain; }
 .sheet-toc .ch-row.reading { background: var(--acc-wash); }
 .sheet-toc .ch-row { min-height: 44px; }

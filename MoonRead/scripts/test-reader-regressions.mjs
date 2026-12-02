@@ -1344,6 +1344,53 @@ test("opening a bookmark without other progress starts a saved reading session",
   }, { seeded: false, hasTouch: true });
 });
 
+test("reader contents can show and reopen saved passages without leaving the reader first", async () => {
+  await withPage({ width: 375, height: 600 }, async (page) => {
+    await page.goto(`${baseUrl}/read/ch001`, { waitUntil: "networkidle" });
+    const name = "โจวหมิง";
+    const lines = await page.locator(".reader-article p").first().evaluate((p, name) => {
+      const walker = document.createTreeWalker(p, NodeFilter.SHOW_TEXT);
+      let node;
+      while ((node = walker.nextNode())) {
+        const at = node.data.indexOf(name);
+        if (at < 0) continue;
+        const range = document.createRange();
+        range.setStart(node, at);
+        range.setEnd(node, at + name.length);
+        return new Set([...range.getClientRects()].map((rect) => rect.y)).size;
+      }
+      return 0;
+    }, name);
+    assert.equal(lines, 1, "the protagonist's name must not split across lines");
+    await page.evaluate(() => scrollTo({ top: 1400, behavior: "instant" }));
+    await page.getByRole("button", { name: "คั่นหน้า" }).tap();
+    await page.locator('.reader-bookmark[aria-pressed="true"]').waitFor();
+    const marked = (await storedState(page)).bookmarks["deep-sea-embers"][0].position;
+    await page.locator(".reader-quick-next").tap();
+    await page.waitForURL(`${baseUrl}/read/ch002`);
+    await page.locator(".reader-kicker").filter({ hasText: "002" }).waitFor();
+    await page.evaluate(() => scrollTo({ top: 1800, behavior: "instant" }));
+    await page.waitForFunction(() => parseInt(document.querySelector(".reader-progress-value").textContent, 10) > 0);
+    const readingY = await page.evaluate(() => scrollY);
+    await page.getByRole("button", { name: "เปิดสารบัญ" }).tap();
+    const dialog = page.getByRole("dialog");
+    const filter = dialog.getByRole("button", { name: "ที่คั่นในเรื่องนี้ (1)" });
+    await filter.tap();
+    assert.equal(await filter.getAttribute("aria-pressed"), "true");
+    assert.equal(await dialog.locator(".sheet-toc a").count(), 1);
+    await dialog.locator(".sheet-toc a").tap();
+    await page.waitForURL(`${baseUrl}/read/ch001?review=1`);
+    await page.locator(".reader-review").waitFor();
+    await page.waitForFunction(({ block, fraction }) => {
+      const p = document.querySelector(".reader-article").children[block].getBoundingClientRect();
+      return Math.abs(p.top + p.height * fraction - document.querySelector(".reader-topbar").offsetHeight - 8) <= 2;
+    }, marked);
+    await page.locator(".review-toolbar-link").tap();
+    await page.waitForURL(`${baseUrl}/read/ch002`);
+    await page.waitForFunction((y) => Math.abs(scrollY - y) <= 2, readingY);
+  }, { seeded: false, hasTouch: true });
+});
+
 test("an earlier bookmark in the same chapter does not replace a newer reading position", async () => {
   await withPage({ width: 360, height: 600 }, async (page) => {
     const slug = "deep-sea-embers";

@@ -7,7 +7,7 @@ import {
   Moon, Search, Sun, Type, X, ArrowRight, ArrowUp,
 } from "lucide-react";
 import { ReaderStore, useReaderStore } from "../lib/reader-store";
-import { shouldReviewBookmark } from "../lib/bookmark-links";
+import { bookmarkDestination, shouldReviewBookmark } from "../lib/bookmark-links";
 import { filterChapters } from "../lib/chapter-search";
 import { chapterNumber, episodeLabel as chapterLabel, withNumberGaps } from "../lib/chapter-number";
 
@@ -78,19 +78,28 @@ function blockClass(block) {
   if (/^\(.+\)$/.test(block.text)) return "reader-paragraph aside";
   return "reader-paragraph";
 }
-function renderInline(text) {
+function keepNameTogether(text) {
+  const name = "โจวหมิง";
+  return text.includes(name) ? text.split(name).flatMap((piece, i) => i
+    ? [<span className="reader-name" key={i}>{name}</span>, piece]
+    : [piece]) : text;
+}
+
+function renderInline(text, keepNames) {
   const parts = [];
+  // Preserve the approved spelling while keeping this name on one line.
+  const word = keepNames ? keepNameTogether : (piece) => piece;
   const pattern = /\*{4}([^*]+)\*{4}|\*{3}([^*]+)\*{3}|\*\*([^*]+)\*\*|\*([^*]+)\*/g;
   let last = 0, m;
   while ((m = pattern.exec(text)) !== null) {
-    if (m.index > last) parts.push(text.slice(last, m.index));
-    if (m[1]) parts.push(<strong key={`s${m.index}`}>{m[1]}</strong>);
-    else if (m[2]) parts.push(<strong key={`se${m.index}`}><em>{m[2]}</em></strong>);
-    else if (m[3]) parts.push(<strong key={`s${m.index}`}>{m[3]}</strong>);
-    else if (m[4]) parts.push(<em key={`e${m.index}`}>{m[4]}</em>);
+    if (m.index > last) parts.push(word(text.slice(last, m.index)));
+    if (m[1]) parts.push(<strong key={`s${m.index}`}>{word(m[1])}</strong>);
+    else if (m[2]) parts.push(<strong key={`se${m.index}`}><em>{word(m[2])}</em></strong>);
+    else if (m[3]) parts.push(<strong key={`s${m.index}`}>{word(m[3])}</strong>);
+    else if (m[4]) parts.push(<em key={`e${m.index}`}>{word(m[4])}</em>);
     last = pattern.lastIndex;
   }
-  if (last < text.length) parts.push(text.slice(last));
+  if (last < text.length) parts.push(word(text.slice(last)));
   return parts;
 }
 
@@ -177,6 +186,7 @@ function ChapterView({ chapter, neighbors, chapters, blocks, book, changeChapter
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [tocOpen, setTocOpen] = useState(false);
   const [tocQuery, setTocQuery] = useState("");
+  const [tocBookmarks, setTocBookmarks] = useState(false);
   const [progress, setProgress] = useState(0);
   const [countdown, setCountdown] = useState(null);
   const [atEnd, setAtEnd] = useState(false);
@@ -492,7 +502,7 @@ function ChapterView({ chapter, neighbors, chapters, blocks, book, changeChapter
     const { bookmarked, persisted } = store.toggleBookmark(slug, chapter, position);
     setBookmarkNotice({ text: !persisted ? "บันทึกการเปลี่ยนแปลงลงเบราว์เซอร์ไม่ได้" : bookmarked ? "คั่นตอนแล้ว" : "นำที่คั่นออกแล้ว" });
   }
-  function openToc(event) { dialogOpener.current = event.currentTarget; if (atEnd) cancelCountdown(); setTocQuery(""); setTocOpen(true); }
+  function openToc(event) { dialogOpener.current = event.currentTarget; if (atEnd) cancelCountdown(); setTocQuery(""); setTocBookmarks(false); setTocOpen(true); }
   function openSettings(event) {
     dialogOpener.current = event.currentTarget;
     settingsAnchor.current = article.current && window.scrollY > 0 && !atEnd ? readingPosition(article.current, (topbar.current?.offsetHeight || 0) + 8) : null;
@@ -512,7 +522,10 @@ function ChapterView({ chapter, neighbors, chapters, blocks, book, changeChapter
   const bookmarked = store.isBookmarked(slug, chapter.id);
   const resume = store.getProgress(slug);
   const resumeHref = review && chapters.some((item) => item.href === resume?.href) ? resume.href : null;
-  const tocFiltered = useMemo(() => filterChapters(withNumberGaps(chapters), tocQuery), [chapters, tocQuery]);
+  const marks = store.bookmarksFor(slug);
+  const bookmarksById = new Map(marks.map((mark) => [mark.id, mark]));
+  const tocMatches = useMemo(() => filterChapters(withNumberGaps(chapters), tocQuery), [chapters, tocQuery]);
+  const tocFiltered = tocBookmarks ? tocMatches.filter((item) => bookmarksById.has(item.id)) : tocMatches;
   const nextNumber = neighbors.next && chapterNumber(neighbors.next);
   const missingStart = chapterNumber(chapter) + 1;
   const gap = nextNumber > missingStart && nextNumber - missingStart < 50;
@@ -586,7 +599,7 @@ function ChapterView({ chapter, neighbors, chapters, blocks, book, changeChapter
           if (block.type === "title") return <h2 className={blockClass(block)} key={i}>{block.text}</h2>;
           if (block.type === "separator") return <hr key={i} />;
           if (block.type === "heading") return <h3 className={blockClass(block)} key={i}>{block.text}</h3>;
-          return <p className={blockClass(block)} key={i}>{renderInline(block.text)}</p>;
+          return <p className={blockClass(block)} key={i}>{renderInline(block.text, slug === "deep-sea-embers")}</p>;
         })}
       </article>
 
@@ -641,13 +654,28 @@ function ChapterView({ chapter, neighbors, chapters, blocks, book, changeChapter
             </div>
             <div className="searchbox"><span className="ic"><Search size={17} /></span>
               <input value={tocQuery} onChange={(e) => setTocQuery(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && !e.nativeEvent.isComposing && tocQuery.trim() && tocFiltered.length === 1 && tocFiltered[0].href) tocRef.current?.querySelector(".sheet-toc a[href]")?.click(); }} placeholder="กระโดดไปตอน…" aria-label="ค้นหาตอน" /></div>
+            {marks.length || tocBookmarks ? <button className="toc-bookmarks-toggle" type="button" aria-pressed={tocBookmarks} onClick={() => {
+              setTocBookmarks((show) => !show);
+              setTocQuery("");
+              const list = tocRef.current?.querySelector(".sheet-toc");
+              if (list) list.scrollTop = 0;
+            }}><Bookmark size={16} aria-hidden="true" /> ที่คั่นในเรื่องนี้ ({marks.length})</button> : null}
             {navigationMessage}
             <div className="toc-list sheet-toc">
               {!tocFiltered.length ? <p role="status" className="muted-line">ไม่พบตอนที่ค้นหา ลองพิมพ์เลขตอนหรือคำในชื่อตอน</p> : null}
               {tocFiltered.map((item) => {
                 if (!item.href) return <div key={item.id} className="ch-row disabled" aria-disabled="true" data-gap="true"><span className="num">{item.number}</span><span className="ct"><strong>{chapterLabel(item)} ยังไม่พร้อมอ่าน</strong></span></div>;
                 const isCurrent = item.id === chapter.id;
-                const marked = store.isBookmarked(slug, item.id);
+                const mark = bookmarksById.get(item.id);
+                const marked = Boolean(mark);
+                if (tocBookmarks && mark) {
+                  const destination = bookmarkDestination({ ...mark, href: item.href }, resume);
+                  return <a key={item.id} className="ch-row" href={destination.href} onClick={() => flushPosition.current?.()}>
+                    <span className="num">{String(chapterNumber(item)).padStart(3, "0")}</span>
+                    <span className="ct"><strong>{item.title}</strong><small>{destination.label}</small></span>
+                    <span className="cm"><Bookmark size={14} aria-hidden="true" fill="currentColor" /></span>
+                  </a>;
+                }
                 const reviewTarget = review || (marked && !isCurrent && resume?.chapterId !== item.id);
                 return <Link key={item.id} ref={isCurrent ? activeChapter : null} aria-current={isCurrent ? "page" : undefined} prefetch={false} className={`ch-row${isCurrent ? " reading" : ""}`} href={reviewTarget ? `${item.href}?review=1` : item.href} onNavigate={(e) => { if (isCurrent) setTocOpen(false); follow(e, item.href, reviewTarget); }}>
                   <span className="num">{String(chapterNumber(item)).padStart(3, "0")}</span>
