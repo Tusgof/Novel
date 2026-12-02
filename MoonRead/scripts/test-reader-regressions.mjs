@@ -1093,10 +1093,18 @@ test("mobile discovery and book detail keep the first decision visible", async (
       await page.locator(".catalog-filters summary").click();
       const chips = page.locator(".catalog-filters button.chip");
       const count = await chips.count();
+      assert.ok(count > 1);
+      // macOS WebKit's default Tab mode skips buttons; Option+Tab includes them.
+      const tabKey = engine.name() === "webkit" && process.platform === "darwin" ? "Alt+Tab" : "Tab";
       await chips.first().focus();
       for (let index = 0; index < count; index++) {
-        await page.waitForFunction(() => document.activeElement.getBoundingClientRect().bottom <= document.querySelector(".botnav").getBoundingClientRect().top);
-        await page.keyboard.press("Tab");
+        await page.waitForFunction((i) => {
+          const chip = document.querySelectorAll(".catalog-filters button.chip")[i];
+          const box = chip?.getBoundingClientRect();
+          return document.activeElement === chip && box?.top >= document.querySelector(".appbar").getBoundingClientRect().bottom &&
+            box.bottom <= document.querySelector(".botnav").getBoundingClientRect().top;
+        }, index, { timeout: 5000 });
+        if (index + 1 < count) await page.keyboard.press(tabKey);
       }
       await page.goto(`${baseUrl}${horrorBook}`, { waitUntil: "networkidle" });
       const read = await page.getByRole("link", { name: "เริ่มอ่าน" }).boundingBox();
