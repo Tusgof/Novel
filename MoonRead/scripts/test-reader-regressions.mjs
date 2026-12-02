@@ -1127,6 +1127,36 @@ test("a search typed before hydration survives and submits the visible value", a
   }, { seeded: false });
 });
 
+test("book tabs can be tapped before scrolling on a short touch viewport", async () => {
+  await withPage({ width: 375, height: 600 }, async (page) => {
+    await page.goto(`${baseUrl}/`, { waitUntil: "domcontentloaded" });
+    await page.locator('#catalog .book-card a[href="/book"]').tap();
+    await page.waitForURL(`${baseUrl}/book`);
+    const tabs = page.locator("#book-contents");
+    const marks = tabs.getByRole("button", { name: "ที่คั่น", exact: true });
+    const contents = tabs.getByRole("button", { name: "สารบัญ", exact: true });
+    await marks.waitFor();
+    await page.waitForFunction(() => document.querySelector("#book-contents .tab:last-child")?.disabled === false);
+    await page.evaluate(() => document.fonts.ready.then(() => true));
+
+    for (const tab of [marks, contents]) {
+      const { x, y, clear, hit, atTop } = await tab.evaluate((button) => {
+        const box = button.getBoundingClientRect();
+        const menu = document.querySelector(".botnav").getBoundingClientRect();
+        const x = box.left + box.width / 2;
+        const y = box.top + box.height / 2;
+        const target = document.elementFromPoint(x, y);
+        return { x, y, clear: box.bottom <= menu.top, hit: button.contains(target), atTop: scrollY === 0 };
+      });
+      assert.equal(atTop, true, "no scrolling before testing the tap");
+      assert.equal(clear && hit, true, `the story tab at (${x}, ${y}) must sit clear of the bottom navigation`);
+      await page.touchscreen.tap(x, y);
+      assert.equal(await tab.getAttribute("aria-pressed"), "true");
+      assert.equal(page.url(), `${baseUrl}/book`);
+    }
+  }, { seeded: false, hasTouch: true });
+});
+
 test("opening book bookmarks on a short touch viewport clears the bottom navigation", async () => {
   await withPage({ width: 390, height: 664 }, async (page) => {
     await page.goto(`${baseUrl}${horrorBook}`, { waitUntil: "networkidle" });
