@@ -529,7 +529,7 @@ test("the skip link focuses resumed text without moving the saved passage", asyn
   }, { seeded: false });
 });
 
-test("the focused TOC return row puts its bookmark and Discover next in keyboard order", async () => {
+test("the focused TOC return row puts Discover one reverse Tab away", async () => {
   await withPage({ width: 1440, height: 900 }, async (page) => {
     await page.goto(`${baseUrl}/read/ch002`, { waitUntil: "networkidle" });
     await page.getByRole("link", { name: "กลับไปสารบัญ" }).press("Enter");
@@ -538,10 +538,18 @@ test("the focused TOC return row puts its bookmark and Discover next in keyboard
     await exit.waitFor();
     await page.waitForFunction(() => document.activeElement?.id === "chapter-ch002");
     await page.waitForFunction(() => !document.querySelector("#chapter-ch002 + button")?.disabled);
+    assert.equal(await exit.evaluate((link) => {
+      const rect = link.getBoundingClientRect();
+      return rect.top >= document.querySelector(".appbar").getBoundingClientRect().bottom && rect.bottom <= innerHeight;
+    }), true, "the return link is visible alongside the focused chapter");
+    await page.keyboard.press(`Shift+${nativeTab}`);
+    assert.equal(await exit.evaluate((link) => document.activeElement === link), true);
+    await page.keyboard.press(nativeTab);
+    assert.equal(await activeIn(page, "#chapter-ch002"), true);
     await page.keyboard.press(nativeTab);
     assert.equal(await page.getByRole("button", { name: "คั่นหน้า ตอน 002" }).evaluate((button) => document.activeElement === button), true);
-    await page.keyboard.press(nativeTab);
-    assert.equal(await exit.evaluate((link) => document.activeElement === link), true);
+    await page.keyboard.press(`Shift+${nativeTab}`);
+    await page.keyboard.press(`Shift+${nativeTab}`);
     await page.keyboard.press("Enter");
     await page.waitForURL(`${baseUrl}/`);
     await page.locator('.rail a[href="/read/ch002"]').waitFor();
