@@ -1623,6 +1623,51 @@ test("browser Back restores a reread passage without moving the main resume poin
   }, { seeded: false, hasTouch: true });
 });
 
+test("opening an earlier chapter from any contents preserves Continue reading", async () => {
+  for (const hasTouch of [false, true]) {
+    const viewport = hasTouch ? { width: 375, height: 640 } : { width: 1440, height: 900 };
+    await withPage(viewport, async (page) => {
+      const slug = "deep-sea-embers";
+      const activate = (control) => hasTouch ? control.tap() : control.press("Enter");
+      const readTo = async (top) => {
+        await page.evaluate((y) => scrollTo({ top: y, behavior: "instant" }), top);
+        await page.waitForFunction(() => parseInt(document.querySelector(".reader-progress-value").textContent, 10) > 0);
+      };
+      await page.goto(`${baseUrl}/read/ch002`, { waitUntil: "networkidle" });
+      await readTo(1400);
+      await activate(page.locator(".reader-quick-next"));
+      await page.waitForURL(`${baseUrl}/read/ch003`);
+      await readTo(2400);
+      await page.waitForFunction((key) => {
+        const entry = JSON.parse(localStorage.getItem(key)).progress["deep-sea-embers"];
+        return entry.chapterId === "ch003" && entry.percent > 0;
+      }, stateKey);
+      const saved = (await storedState(page)).progress[slug];
+
+      for (const source of ["reader", "/book#book-contents", "/chapters"]) {
+        let row;
+        if (source === "reader") {
+          await activate(page.getByRole("button", { name: "เปิดสารบัญ" }));
+          row = page.getByRole("dialog").locator('.sheet-toc a[href^="/read/ch002"]');
+        } else {
+          await page.goto(baseUrl + source, { waitUntil: "networkidle" });
+          row = page.locator('.toc-list .chapter-link[href^="/read/ch002"]');
+        }
+        const label = await row.textContent();
+        await activate(row);
+        await page.waitForURL((url) => url.pathname === "/read/ch002");
+        await page.waitForFunction(() => parseInt(document.querySelector(".reader-progress-value").textContent, 10) > 0);
+        const reread = await page.locator(".reader-review").count();
+        await page.goto(`${baseUrl}/history`, { waitUntil: "networkidle" });
+        assert.equal(await page.locator(".history-grid .resume").getAttribute("href"), "/read/ch003", `${source} must preserve the later chapter`);
+        assert.deepEqual((await storedState(page)).progress[slug].position, saved.position);
+        assert.match(label, /อ่านทวน · เก็บจุดอ่านเดิม/);
+        assert.equal(reread, 1);
+      }
+    }, { seeded: false, hasTouch });
+  }
+});
+
 test("opening an unread chapter without reading does not replace a saved passage", async () => {
   await withPage({ width: 375, height: 600 }, async (page) => {
     const slug = "ten-day-ultimatum";

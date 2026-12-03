@@ -7,7 +7,7 @@ import {
   Moon, Search, Sun, Type, X, ArrowRight, ArrowUp,
 } from "lucide-react";
 import { ReaderStore, useReaderStore } from "../lib/reader-store";
-import { bookmarkDestination, shouldReviewBookmark } from "../lib/bookmark-links";
+import { bookmarkDestination, opensEarlierChapter, rereadLabel, shouldReviewBookmark } from "../lib/bookmark-links";
 import { filterChapters } from "../lib/chapter-search";
 import { chapterNumber, episodeLabel as chapterLabel, withNumberGaps } from "../lib/chapter-number";
 
@@ -778,10 +778,11 @@ function ChapterView({ chapter, neighbors, chapters, blocks, book, changeChapter
                   </a>;
                 }
                 const bookmarkReview = marked && !isCurrent && resume?.chapterId !== item.id;
-                const intent = bookmarkReview ? "review" : reviewMode;
+                const earlier = !isCurrent && opensEarlierChapter(item, resume);
+                const intent = bookmarkReview ? "review" : reviewMode || (earlier ? "previous" : "");
                 return <Link key={item.id} ref={isCurrent ? activeChapter : null} aria-current={isCurrent ? "page" : undefined} prefetch={false} className={`ch-row${isCurrent ? " reading" : ""}`} href={chapterDestination(item.href, intent)} onNavigate={(e) => { if (isCurrent) setTocOpen(false); follow(e, item.href, intent); }}>
                   <span className="num">{String(chapterNumber(item)).padStart(3, "0")}</span>
-                   <span className="ct"><strong>{item.title}</strong>{bookmarkReview && !review ? <small>อ่านทวน · เก็บจุดอ่านเดิม</small> : null}</span>
+                   <span className="ct"><strong>{item.title}</strong>{!isCurrent && intent ? <small>{rereadLabel}</small> : null}</span>
                   <span className="cm">{marked ? <Bookmark size={14} role="img" aria-label="คั่นไว้" fill="currentColor" color="var(--gold)" /> : null}</span>
                 </Link>;
               })}

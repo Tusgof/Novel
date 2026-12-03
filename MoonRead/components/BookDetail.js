@@ -9,7 +9,7 @@ import ChapterFinder from "./ChapterFinder";
 import ChapterRow from "./ChapterRow";
 import { episodeLabel as chLabel } from "../lib/chapter-number";
 import { bookSynopsis } from "../lib/book-synopsis";
-import { bookmarkDestination } from "../lib/bookmark-links";
+import { bookmarkDestination, earlierChapterDestination } from "../lib/bookmark-links";
 
 export default function BookDetail({ book, chapters, initialSearch, showBookmarks }) {
   const store = useReaderStore();
@@ -95,7 +95,7 @@ export default function BookDetail({ book, chapters, initialSearch, showBookmark
             <div className="section" style={{ marginTop: 20 }}>
               <ChapterFinder chapters={chapters} initialSearch={initialSearch} renderRows={(filtered) => (
                 <div className="toc-list">{filtered.map((c) => (
-                  <ChapterRow key={c.id} slug={book.slug} chapter={c} store={store} reading={prog?.chapterId === c.id} />
+                  <ChapterRow key={c.id} slug={book.slug} chapter={c} store={store} reading={prog?.chapterId === c.id} destination={earlierChapterDestination(c, prog)} />
                 ))}</div>
               )} />
             </div>
@@ -107,7 +107,7 @@ export default function BookDetail({ book, chapters, initialSearch, showBookmark
                 <div className="toc-list">
                   {marks.map((m) => {
                     const c = chapters.find((x) => x.id === m.id && x.status === "available");
-                    return c ? <ChapterRow key={m.id} slug={book.slug} chapter={c} store={store} reading={prog?.chapterId === m.id} bookmark={bookmarkDestination({ ...m, href: c.href }, prog)} /> : null;
+                    return c ? <ChapterRow key={m.id} slug={book.slug} chapter={c} store={store} reading={prog?.chapterId === m.id} destination={bookmarkDestination({ ...m, href: c.href }, prog)} /> : null;
                   })}
                 </div>
               ) : (

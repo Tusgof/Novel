@@ -4,7 +4,7 @@ import { Fragment } from "react";
 import { Bookmark, Compass } from "lucide-react";
 import ChapterFinder from "./ChapterFinder";
 import ChapterRow from "./ChapterRow";
-import { bookmarkDestination } from "../lib/bookmark-links";
+import { bookmarkDestination, earlierChapterDestination } from "../lib/bookmark-links";
 import { useReaderStore } from "../lib/reader-store";
 
 export default function ChapterList({ chapters, slug, initialSearch, storyHref }) {
@@ -20,10 +20,12 @@ export default function ChapterList({ chapters, slug, initialSearch, storyHref }
         <div className="toc-list">
           {filtered.map((chapter) => {
             const reading = progress?.chapterId === chapter.id;
-            const bookmark = progress && !reading && store.isBookmarked(slug, chapter.id) ? bookmarkDestination(chapter, progress) : undefined;
+            const destination = progress && !reading && store.isBookmarked(slug, chapter.id)
+              ? bookmarkDestination(chapter, progress)
+              : earlierChapterDestination(chapter, progress);
             const returnRow = chapter.status === "available" && chapter.id === returnChapterId;
             return <Fragment key={chapter.id}>
-              <ChapterRow slug={slug} chapter={chapter} store={store} reading={reading} bookmark={bookmark} linkId={`chapter-${chapter.id}`} />
+              <ChapterRow slug={slug} chapter={chapter} store={store} reading={reading} destination={destination} linkId={`chapter-${chapter.id}`} />
               {returnRow ? (
                 // Use document navigation to start Discover at the top.
                 // eslint-disable-next-line @next/next/no-html-link-for-pages
