@@ -226,6 +226,7 @@ function ChapterView({ chapter, neighbors, chapters, blocks, book, changeChapter
   const flushPosition = useRef(null);
   const leaving = useRef(false);
   const reviewing = useRef("");
+  const reviewEntryPosition = useRef(null);
   const layoutAnchor = useRef(null);
   const settingsAnchor = useRef(null);
   const reviewExitAnchor = useRef(null);
@@ -388,10 +389,13 @@ function ChapterView({ chapter, neighbors, chapters, blocks, book, changeChapter
     }
     const saved = reviewMode === "previous" ? ReaderStore.getChapterPosition(slug, chapter.id) : null;
     const unread = saved && saved.percent < 100 ? saved : null;
-    const position = reviewMode === "review" ? ReaderStore.getBookmark(slug, chapter.id)?.position : unread?.position;
+    const entry = reviewEntryPosition.current;
+    reviewEntryPosition.current = null;
+    const position = entry ? entry.position
+      : reviewMode === "review" ? ReaderStore.getBookmark(slug, chapter.id)?.position : unread?.position;
     if (!restorePosition(article.current, topbar.current, position)) {
       const max = document.documentElement.scrollHeight - window.innerHeight;
-      scrollToReadingPosition(unread ? max * unread.percent / 100 : 0);
+      scrollToReadingPosition(entry?.y ?? (unread ? max * unread.percent / 100 : 0));
     }
     focusChapterEntry(heading.current, topbar.current);
   }, [chapter.id, reviewMode, review, slug]);
@@ -416,6 +420,16 @@ function ChapterView({ chapter, neighbors, chapters, blocks, book, changeChapter
       if (!reviewing.current) {
         ReaderStore.setProgress(slug, pending, { intentional: intentional || explicitSave });
         explicitSave = false;
+      } else if (!disposed && window.location.pathname === chapter.href &&
+          new URLSearchParams(window.location.search).has(reviewing.current)) {
+        // Keep rereading on this history entry, separate from saved progress.
+        const state = window.history.state;
+        const entry = { href: chapter.href, mode: reviewing.current, y: lastScrollY, position: pending.position };
+        const prior = state?.moonreadReviewPosition;
+        if (prior?.href !== entry.href || prior.mode !== entry.mode || prior.y !== entry.y ||
+            prior.position?.block !== entry.position?.block || prior.position?.fraction !== entry.position?.fraction) {
+          window.history.replaceState({ ...state, moonreadReviewPosition: entry }, "");
+        }
       }
       pending = undefined;
     };
@@ -471,6 +485,10 @@ function ChapterView({ chapter, neighbors, chapters, blocks, book, changeChapter
       const bookmark = fromBookmark ? ReaderStore.getBookmark(slug, chapter.id) : null;
       // The URL may predate a change to the saved reading position.
       if (bookmark && shouldReviewBookmark(bookmark, ReaderStore.getProgress(slug))) reviewing.current = "review";
+      const entry = window.history.state?.moonreadReviewPosition;
+      if (reviewing.current && entry?.href === chapter.href && entry.mode === reviewing.current) {
+        reviewEntryPosition.current = entry;
+      }
       setReviewMode(reviewing.current);
       if (fromBookmark) window.history.replaceState(window.history.state, "", chapter.href + (reviewing.current ? "?review=1" : "") + window.location.hash);
       if (bookmark && !reviewing.current) {
@@ -509,7 +527,7 @@ function ChapterView({ chapter, neighbors, chapters, blocks, book, changeChapter
 
   function keepReadingHere() {
     reviewExitAnchor.current = { anchor: window.scrollY > 0 ? readingPosition(article.current, (topbar.current?.offsetHeight || 0) + 8) : null };
-    window.history.replaceState(window.history.state, "", chapter.href + window.location.hash);
+    window.history.replaceState({ ...window.history.state, moonreadReviewPosition: null }, "", chapter.href + window.location.hash);
     reviewing.current = "";
     setReviewMode("");
   }

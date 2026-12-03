@@ -1570,6 +1570,56 @@ test("the full contents has a direct path to the story's saved passage", async (
   }, { seeded: false, hasTouch: true });
 });
 
+test("browser Back restores a reread passage without moving the main resume point", async () => {
+  await withPage({ width: 375, height: 667 }, async (page) => {
+    const slug = "deep-sea-embers";
+    const rereadUrl = `${baseUrl}/read/ch002?previous=1`;
+    const storedProgress = () => storedState(page).then((state) => state.progress[slug]);
+    const scroll = (top) => page.evaluate((y) => scrollTo({ top: y, behavior: "instant" }), top);
+    await page.goto(`${baseUrl}/read/ch003`, { waitUntil: "networkidle" });
+    await scroll(1800);
+    await page.waitForFunction(() => parseInt(document.querySelector(".reader-progress-value").textContent, 10) > 0);
+    await page.getByRole("link", { name: "ตอนก่อนหน้า", exact: true }).tap();
+    await page.waitForURL(rereadUrl);
+    await page.locator(".reader-review").waitFor();
+    const resume = await storedProgress();
+    assert.equal(resume.chapterId, "ch003");
+    assert.ok(resume.percent > 0);
+    await scroll(1400);
+    await page.waitForFunction(() => parseInt(document.querySelector(".reader-progress-value").textContent, 10) > 0);
+    const progress = await page.locator(".reader-progress-value").textContent();
+    const checkReturn = async () => {
+      await page.waitForURL(rereadUrl);
+      await page.locator(".reader-review").waitFor();
+      await page.waitForFunction((percent) => document.querySelector(".reader-progress-value")?.textContent === percent, progress, { timeout: 5000 });
+      assert.ok(Math.abs(await page.evaluate(() => scrollY) - 1400) <= 2);
+      assert.deepEqual(await storedProgress(), resume);
+    };
+
+    await page.getByRole("link", { name: "กลับไปสารบัญ", exact: true }).tap();
+    await page.waitForURL("**/chapters?range=1#chapter-ch002");
+    await page.goBack();
+    await checkReturn();
+    // Reload the current history entry. After a traversal, Playwright's
+    // Firefox reload can instead create a new navigation without its state.
+    await Promise.all([
+      page.waitForEvent("load"),
+      page.evaluate(() => window.location.reload()),
+    ]);
+    assert.equal(await page.evaluate(() => performance.getEntriesByType("navigation")[0]?.type), "reload");
+    await checkReturn();
+
+    await page.getByRole("button", { name: "เปิดสารบัญ", exact: true }).tap();
+    const dialog = page.getByRole("dialog");
+    await dialog.getByRole("textbox", { name: "ค้นหาตอน" }).fill("004");
+    await dialog.locator(".sheet-toc a").tap();
+    await page.waitForURL(`${baseUrl}/read/ch004?previous=1`);
+    await page.locator(".reader-review").waitFor();
+    await page.goBack();
+    await checkReturn();
+  }, { seeded: false, hasTouch: true });
+});
+
 test("opening an unread chapter without reading does not replace a saved passage", async () => {
   await withPage({ width: 375, height: 600 }, async (page) => {
     const slug = "ten-day-ultimatum";
