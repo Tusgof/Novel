@@ -203,6 +203,7 @@ function ChapterView({ chapter, neighbors, chapters, blocks, book, changeChapter
   const [countdown, setCountdown] = useState(null);
   const [countdownPaused, setCountdownPaused] = useState(false);
   const [atEnd, setAtEnd] = useState(false);
+  const [reachedEndByScrolling, setReachedEndByScrolling] = useState(false);
   const [endInView, setEndInView] = useState(false);
   const [countdownAllowed, setCountdownAllowed] = useState(true);
   const [failure, setFailure] = useState(null);
@@ -407,6 +408,7 @@ function ChapterView({ chapter, neighbors, chapters, blocks, book, changeChapter
     reviewing.current = params.has("review") ? "review" : previous && resume && resume.chapterId !== chapter.id ? "previous" : "";
     document.title = book?.title && slug !== "deep-sea-embers" ? `${chapter.title} | ${book.title} | MoonRead` : `${chapter.title} | MoonRead`;
     let ready = false, disposed = false, saveTimer, frame, pending, lastAnchor;
+    let lastScrollY, wasAtEnd;
     const inset = () => (topbar.current?.offsetHeight || 0) + 8;
     const flush = ({ intentional = false } = {}) => {
       clearTimeout(saveTimer);
@@ -417,15 +419,25 @@ function ChapterView({ chapter, neighbors, chapters, blocks, book, changeChapter
       }
       pending = undefined;
     };
-    const measure = () => {
+    const measure = (fromScroll = false) => {
       if (!ready || leaving.current) return;
+      const y = window.scrollY;
       const max = document.documentElement.scrollHeight - window.innerHeight;
-      const end = max > 0 && max - window.scrollY <= 8;
-      const position = window.scrollY > 0 && article.current ? readingPosition(article.current, inset()) : null;
+      const end = max > 0 && max - y <= 8;
+      const position = y > 0 && article.current ? readingPosition(article.current, inset()) : null;
       const pct = passagePercent(contentOffsets, position, !position && article.current?.getBoundingClientRect().bottom <= inset(), end);
       setProgress(pct);
       setAtEnd(end);
-      if (!end) setCountdown(null);
+      if (!end) {
+        setCountdown(null);
+        setReachedEndByScrolling(false);
+      } else if (fromScroll && wasAtEnd === false && y > lastScrollY && !document.hidden) {
+        // Restoring a position can land at the end, but only scrolling there
+        // from above should start a new countdown.
+        setReachedEndByScrolling(true);
+      }
+      lastScrollY = y;
+      wasAtEnd = end;
       lastAnchor = position;
       pending = { chapterId: chapter.id, number: chapter.number, title: chapter.title, href: chapter.href, percent: pct, position };
       clearTimeout(saveTimer);
@@ -433,14 +445,23 @@ function ChapterView({ chapter, neighbors, chapters, blocks, book, changeChapter
     };
     const onScroll = () => {
       cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(measure);
+      frame = requestAnimationFrame(() => measure(true));
     };
     flushPosition.current = (options) => { measure(); flush(options); };
     const onPageExit = () => flushPosition.current?.();
     const onVisibility = () => { if (document.hidden) onPageExit(); };
-    const onPageReturn = (event) => { if (event.persisted) leaving.current = false; };
+    const onPageReturn = (event) => {
+      if (!event.persisted) return;
+      leaving.current = false;
+      setReachedEndByScrolling(false);
+      lastScrollY = window.scrollY;
+      const max = document.documentElement.scrollHeight - window.innerHeight;
+      wasAtEnd = max > 0 && max - lastScrollY <= 8;
+    };
     const onResize = () => {
-      if (ready && !leaving.current) { restorePosition(article.current, topbar.current, lastAnchor); onScroll(); }
+      if (!ready || leaving.current) return;
+      restorePosition(article.current, topbar.current, lastAnchor);
+      measure();
     };
     // Wait for persisted reader styles and loaded web fonts before measuring.
     frame = requestAnimationFrame(async () => {
@@ -495,7 +516,7 @@ function ChapterView({ chapter, neighbors, chapters, blocks, book, changeChapter
 
   const nextHref = neighbors.next?.href;
   useEffect(() => {
-    if (review || !settings.autoAdvance || !nextHref || !atEnd || !countdownAllowed || settingsOpen || tocOpen || document.hidden) return;
+    if (review || !settings.autoAdvance || !nextHref || !atEnd || !reachedEndByScrolling || !countdownAllowed || settingsOpen || tocOpen || document.hidden) return;
     let n = 5;
     const shouldPause = () => {
       if (document.activeElement?.hasAttribute("data-cancel-auto-next")) return true;
@@ -521,8 +542,15 @@ function ChapterView({ chapter, neighbors, chapters, blocks, book, changeChapter
       if (n > 0) setCountdown(n);
       else { stop(); void navigate(nextHref, { intent: "next" }); }
     }, 1000);
-    const suppressHiddenTab = () => { if (document.hidden) stop(); };
+    const disarmCountdown = () => {
+      clearTimeout(start);
+      clearInterval(timer);
+      setCountdown(null);
+      setReachedEndByScrolling(false);
+    };
+    const suppressHiddenTab = () => { if (document.hidden) disarmCountdown(); };
     document.addEventListener("visibilitychange", suppressHiddenTab);
+    window.addEventListener("pagehide", disarmCountdown);
     document.addEventListener("selectionchange", updatePause);
     document.addEventListener("focusin", updatePause);
     document.addEventListener("focusout", updatePause);
@@ -530,11 +558,12 @@ function ChapterView({ chapter, neighbors, chapters, blocks, book, changeChapter
       clearTimeout(start);
       clearInterval(timer);
       document.removeEventListener("visibilitychange", suppressHiddenTab);
+      window.removeEventListener("pagehide", disarmCountdown);
       document.removeEventListener("selectionchange", updatePause);
       document.removeEventListener("focusin", updatePause);
       document.removeEventListener("focusout", updatePause);
     };
-  }, [atEnd, countdownAllowed, nextHref, navigate, review, settings.autoAdvance, settingsOpen, tocOpen]);
+  }, [atEnd, reachedEndByScrolling, countdownAllowed, nextHref, navigate, review, settings.autoAdvance, settingsOpen, tocOpen]);
 
   function cancelCountdown() { setCountdown(null); setCountdownAllowed(false); }
   function toggleChapterBookmark() {

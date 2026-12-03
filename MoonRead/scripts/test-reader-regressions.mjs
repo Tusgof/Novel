@@ -582,6 +582,38 @@ test("auto advance waits for text selection and keyboard focus on Cancel", async
   }
 });
 
+test("Back and reload at a saved chapter ending do not restart auto advance", async () => {
+  await withPage({ width: 1440, height: 900 }, async (page) => {
+    const chapter = "/books/ten-day-ultimatum/read/ch003";
+    const next = "/books/ten-day-ultimatum/read/ch004";
+    const cancel = page.getByRole("button", { name: "ยกเลิก", exact: true });
+    const progress = page.locator(".reader-progress-value");
+    await page.goto(`${baseUrl}${chapter}`, { waitUntil: "networkidle" });
+    await page.getByRole("button", { name: "ตั้งค่าการอ่าน" }).click();
+    await page.getByRole("button", { name: "เลื่อนตอนถัดไปอัตโนมัติ" }).click();
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("End");
+    await cancel.waitFor();
+    await page.waitForURL(`${baseUrl}${next}`, { timeout: 8500 });
+    await page.goBack();
+    await page.waitForURL(`${baseUrl}${chapter}`);
+    await progress.filter({ hasText: "100%" }).waitFor();
+    await page.waitForTimeout(5300);
+    assert.equal(page.url(), `${baseUrl}${chapter}`, "Back must hold at the chapter the reader chose");
+    assert.equal(await cancel.count(), 0, "restoring a chapter ending must not start a countdown");
+    await page.reload({ waitUntil: "networkidle" });
+    await progress.filter({ hasText: "100%" }).waitFor();
+    await page.waitForTimeout(5300);
+    assert.equal(page.url(), `${baseUrl}${chapter}`, "reload must hold at the restored chapter ending");
+    assert.equal(await cancel.count(), 0);
+    await page.keyboard.press("PageUp");
+    await page.waitForFunction(() => document.querySelector(".reader-progress-value").textContent !== "100%");
+    await page.keyboard.press("End");
+    await cancel.waitFor();
+    await page.waitForURL(`${baseUrl}${next}`, { timeout: 8500 });
+  }, { seeded: false });
+});
+
 test("a failed chapter request keeps the current passage and can be retried", async () => {
   await withPage({ width: 320, height: 800 }, async (page) => {
     const next = `${horrorBook}/read/ch020`;
