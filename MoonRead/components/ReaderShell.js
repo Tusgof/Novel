@@ -159,13 +159,13 @@ export default function ReaderShell({ chapter, neighbors, chapters, blocks, book
     return () => window.removeEventListener("popstate", restore);
   }, [chapters]);
 
-  const changeChapter = useCallback((content, review, previous) => {
+  const changeChapter = useCallback((content, intent) => {
     const href = content.chapter.href;
     cached.current.delete(href);
     cached.current.set(href, content);
     if (cached.current.size > 24) cached.current.delete(cached.current.keys().next().value);
     activeHref.current = href;
-    window.history.pushState({ moonreadChapter: true }, "", href + (review ? "?review=1" : previous ? "?previous=1" : ""));
+    window.history.pushState({ moonreadChapter: true }, "", chapterDestination(href, intent));
     scrollToReadingPosition(0);
     setCurrent(content);
   }, []);
@@ -176,6 +176,18 @@ export default function ReaderShell({ chapter, neighbors, chapters, blocks, book
 const subscribeReady = () => () => {};
 const clientReady = () => true;
 const serverReady = () => false;
+
+function chapterDestination(href, intent) {
+  return intent ? `${href}?${intent}=1` : href;
+}
+
+function focusChapterEntry(heading, topbar) {
+  if (!window.history.state?.moonreadChapter || document.activeElement !== document.body) return;
+  const bounds = heading?.getBoundingClientRect();
+  // A restored passage can leave the heading hidden above the sticky toolbar.
+  const visible = bounds && bounds.top >= (topbar?.getBoundingClientRect().bottom ?? 0) && bounds.bottom <= window.innerHeight;
+  (visible ? heading : topbar?.querySelector("#reader-tools"))?.focus({ preventScroll: true });
+}
 
 function ChapterView({ chapter, neighbors, chapters, blocks, book, changeChapter }) {
   const store = useReaderStore();
@@ -194,7 +206,8 @@ function ChapterView({ chapter, neighbors, chapters, blocks, book, changeChapter
   const [countdownAllowed, setCountdownAllowed] = useState(true);
   const [failure, setFailure] = useState(null);
   const [loadingHref, setLoadingHref] = useState(null);
-  const [review, setReview] = useState(false);
+  const [reviewMode, setReviewMode] = useState("");
+  const review = Boolean(reviewMode);
   const [bookmarkNotice, setBookmarkNotice] = useState(null);
   const dialogOpener = useRef(null);
   const tocRef = useSheetFocus(tocOpen, () => setTocOpen(false), dialogOpener);
@@ -209,7 +222,7 @@ function ChapterView({ chapter, neighbors, chapters, blocks, book, changeChapter
   const pendingNavigation = useRef(null);
   const flushPosition = useRef(null);
   const leaving = useRef(false);
-  const reviewing = useRef(false);
+  const reviewing = useRef("");
   const layoutAnchor = useRef(null);
   const settingsAnchor = useRef(null);
   const reviewExitAnchor = useRef(null);
@@ -228,7 +241,7 @@ function ChapterView({ chapter, neighbors, chapters, blocks, book, changeChapter
     if (list) list.scrollTop = row.offsetTop - list.clientHeight / 2 + row.offsetHeight / 2;
   }, [tocOpen]);
 
-  const navigate = useCallback(async (href, { reviewTarget = reviewing.current, previous = false } = {}) => {
+  const navigate = useCallback(async (href, { intent = reviewing.current } = {}) => {
     if (href === chapter.href) return;
     pendingNavigation.current?.abort();
     const controller = new AbortController();
@@ -244,7 +257,7 @@ function ChapterView({ chapter, neighbors, chapters, blocks, book, changeChapter
       if (target) {
         const content = await response.json();
         if (content.chapter?.href !== href || !Array.isArray(content.blocks) || !content.neighbors) throw new Error("incomplete chapter");
-        if (!controller.signal.aborted) { flushPosition.current?.(); changeChapter(content, reviewTarget, previous); }
+        if (!controller.signal.aborted) { flushPosition.current?.(); changeChapter(content, intent); }
       } else if (!controller.signal.aborted) {
         flushPosition.current?.();
         // Use a document boundary when leaving the reader so browser Back
@@ -253,7 +266,7 @@ function ChapterView({ chapter, neighbors, chapters, blocks, book, changeChapter
         window.location.assign(href);
       }
     } catch {
-      if (!controller.signal.aborted) setFailure({ href, reviewTarget, previous, title: chapters.find((item) => item.href === href)?.title });
+      if (!controller.signal.aborted) setFailure({ href, intent, title: chapters.find((item) => item.href === href)?.title });
     } finally {
       if (!controller.signal.aborted) setLoadingHref(null);
     }
@@ -320,10 +333,10 @@ function ChapterView({ chapter, neighbors, chapters, blocks, book, changeChapter
     target.focus({ preventScroll: true });
   }
 
-  function follow(event, href, reviewTarget = reviewing.current, previous = false) {
+  function follow(event, href, intent = reviewing.current) {
     event.preventDefault();
     cancelCountdown();
-    void navigate(href, { reviewTarget, previous });
+    void navigate(href, { intent });
   }
 
   function update(patch) {
@@ -370,19 +383,26 @@ function ChapterView({ chapter, neighbors, chapters, blocks, book, changeChapter
       topbar.current?.querySelector("#reader-tools")?.focus({ preventScroll: true });
       return;
     }
-    const position = ReaderStore.getBookmark(slug, chapter.id)?.position;
-    if (!restorePosition(article.current, topbar.current, position)) scrollToReadingPosition(0);
-  }, [chapter.id, review, slug]);
+    const saved = reviewMode === "previous" ? ReaderStore.getChapterPosition(slug, chapter.id) : null;
+    const unread = saved && saved.percent < 100 ? saved : null;
+    const position = reviewMode === "review" ? ReaderStore.getBookmark(slug, chapter.id)?.position : unread?.position;
+    if (!restorePosition(article.current, topbar.current, position)) {
+      const max = document.documentElement.scrollHeight - window.innerHeight;
+      scrollToReadingPosition(unread ? max * unread.percent / 100 : 0);
+    }
+    focusChapterEntry(heading.current, topbar.current);
+  }, [chapter.id, reviewMode, review, slug]);
 
   useEffect(() => {
     const saved = ReaderStore.getChapterPosition(slug, chapter.id);
     const params = new URLSearchParams(window.location.search);
     const previous = params.has("previous");
-    let explicitStart = params.has("start");
-    const restart = explicitStart || (previous && saved?.percent === 100);
+    const next = params.has("next");
+    let explicitSave = params.has("start") || next;
+    const restart = params.has("start") || (previous && saved?.percent === 100);
     const fromBookmark = !restart && params.has("bookmark");
-    reviewing.current = params.has("review");
-    if (restart || previous) window.history.replaceState(window.history.state, "", chapter.href + window.location.hash);
+    const resume = ReaderStore.getProgress(slug);
+    reviewing.current = params.has("review") ? "review" : previous && resume && resume.chapterId !== chapter.id ? "previous" : "";
     document.title = book?.title && slug !== "deep-sea-embers" ? `${chapter.title} | ${book.title} | MoonRead` : `${chapter.title} | MoonRead`;
     let ready = false, disposed = false, saveTimer, frame, pending, lastAnchor;
     const inset = () => (topbar.current?.offsetHeight || 0) + 8;
@@ -390,8 +410,8 @@ function ChapterView({ chapter, neighbors, chapters, blocks, book, changeChapter
       clearTimeout(saveTimer);
       if (!pending) return;
       if (!reviewing.current) {
-        ReaderStore.setProgress(slug, pending, { intentional: intentional || explicitStart });
-        explicitStart = false;
+        ReaderStore.setProgress(slug, pending, { intentional: intentional || explicitSave });
+        explicitSave = false;
       }
       pending = undefined;
     };
@@ -427,8 +447,8 @@ function ChapterView({ chapter, neighbors, chapters, blocks, book, changeChapter
       const position = saved?.position;
       const bookmark = fromBookmark ? ReaderStore.getBookmark(slug, chapter.id) : null;
       // The URL may predate a change to the saved reading position.
-      if (bookmark && shouldReviewBookmark(bookmark, ReaderStore.getProgress(slug))) reviewing.current = true;
-      setReview(reviewing.current);
+      if (bookmark && shouldReviewBookmark(bookmark, ReaderStore.getProgress(slug))) reviewing.current = "review";
+      setReviewMode(reviewing.current);
       if (fromBookmark) window.history.replaceState(window.history.state, "", chapter.href + (reviewing.current ? "?review=1" : "") + window.location.hash);
       if (bookmark && !reviewing.current) {
         if (!restorePosition(article.current, topbar.current, bookmark.position)) scrollToReadingPosition(0);
@@ -440,14 +460,10 @@ function ChapterView({ chapter, neighbors, chapters, blocks, book, changeChapter
       }
       ready = true;
       measure();
-      if (window.history.state?.moonreadChapter && document.activeElement === document.body) {
-        const title = heading.current;
-        const bounds = title?.getBoundingClientRect();
-        // On a resumed chapter, don't send the keyboard to a hidden heading.
-        const target = bounds && bounds.top >= (topbar.current?.getBoundingClientRect().bottom ?? 0) && bounds.bottom <= window.innerHeight
-          ? title
-          : topbar.current?.querySelector("#reader-tools");
-        target?.focus({ preventScroll: true });
+      if (!reviewing.current) {
+        if (explicitSave) flush();
+        if (next || restart || previous) window.history.replaceState(window.history.state, "", chapter.href + window.location.hash);
+        focusChapterEntry(heading.current, topbar.current);
       }
       window.addEventListener("scroll", onScroll, { passive: true });
       window.addEventListener("resize", onResize);
@@ -471,8 +487,8 @@ function ChapterView({ chapter, neighbors, chapters, blocks, book, changeChapter
   function keepReadingHere() {
     reviewExitAnchor.current = { anchor: window.scrollY > 0 ? readingPosition(article.current, (topbar.current?.offsetHeight || 0) + 8) : null };
     window.history.replaceState(window.history.state, "", chapter.href + window.location.hash);
-    reviewing.current = false;
-    setReview(false);
+    reviewing.current = "";
+    setReviewMode("");
   }
 
   const nextHref = neighbors.next?.href;
@@ -490,7 +506,7 @@ function ChapterView({ chapter, neighbors, chapters, blocks, book, changeChapter
       if (document.hidden || !navigator.onLine || document.documentElement.scrollHeight - window.innerHeight - window.scrollY > 8) { stop(); return; }
       n -= 1;
       if (n > 0) setCountdown(n);
-      else { stop(); void navigate(nextHref); }
+      else { stop(); void navigate(nextHref, { intent: "next" }); }
     }, 1000);
     const suppressHiddenTab = () => { if (document.hidden) stop(); };
     document.addEventListener("visibilitychange", suppressHiddenTab);
@@ -527,6 +543,8 @@ function ChapterView({ chapter, neighbors, chapters, blocks, book, changeChapter
   const bookmarked = store.isBookmarked(slug, chapter.id);
   const resume = store.getProgress(slug);
   const resumeHref = review && chapters.some((item) => item.href === resume?.href) ? resume.href : null;
+  const previousIntent = reviewMode === "review" ? "review" : "previous";
+  const nextIntent = !review || (reviewMode === "previous" && nextHref === resumeHref) ? "next" : reviewMode;
   const marks = store.bookmarksFor(slug);
   const bookmarksById = new Map(marks.map((mark) => [mark.id, mark]));
   const tocMatches = useMemo(() => filterChapters(withNumberGaps(chapters), tocQuery), [chapters, tocQuery]);
@@ -571,8 +589,8 @@ function ChapterView({ chapter, neighbors, chapters, blocks, book, changeChapter
           <button className="text-button" type="button" onClick={keepReadingHere}>บันทึกจุดอ่านที่นี่</button>
         </div> : null}
         <nav className="reader-stepper" aria-label="เปลี่ยนตอนระหว่างอ่าน">
-          {neighbors.previous ? <Link prefetch={false} href={`${neighbors.previous.href}?${review ? "review" : "previous"}=1`} onNavigate={(e) => follow(e, neighbors.previous.href, review, true)}><ChevronLeft size={16} /> ตอนก่อนหน้า</Link> : <span />}
-          {neighbors.next ? <Link prefetch={false} className="reader-quick-next" href={neighbors.next.href} onNavigate={(e) => follow(e, neighbors.next.href)}>ตอนถัดไป <ChevronRight size={16} /></Link> : <span />}
+          {neighbors.previous ? <Link prefetch={false} href={chapterDestination(neighbors.previous.href, previousIntent)} onNavigate={(e) => follow(e, neighbors.previous.href, previousIntent)}><ChevronLeft size={16} /> ตอนก่อนหน้า</Link> : <span />}
+          {neighbors.next ? <Link prefetch={false} className="reader-quick-next" href={chapterDestination(nextHref, nextIntent)} onNavigate={(e) => follow(e, nextHref, nextIntent)}>ตอนถัดไป <ChevronRight size={16} /></Link> : <span />}
         </nav>
         {!tocOpen && navigationMessage ? <div className="reader-retry">{navigationMessage}</div> : null}
         <div className="reader-bookmark-notice" role="status">{!navigationMessage && bookmarkNotice ? bookmarkNotice.text : ""}</div>
@@ -628,7 +646,7 @@ function ChapterView({ chapter, neighbors, chapters, blocks, book, changeChapter
             </div>
             {shownCountdown !== null
               ? <button ref={endAction} tabIndex={footerTabIndex} className="pill-btn ghost" type="button" onClick={cancelCountdown}>ยกเลิก</button>
-              : <Link ref={endAction} tabIndex={footerTabIndex} prefetch={false} className="pill-btn primary" href={neighbors.next.href} onNavigate={(e) => follow(e, neighbors.next.href)}>อ่านต่อ <ArrowRight size={17} /></Link>}
+              : <Link ref={endAction} tabIndex={footerTabIndex} prefetch={false} className="pill-btn primary" href={chapterDestination(nextHref, nextIntent)} onNavigate={(e) => follow(e, nextHref, nextIntent)}>อ่านต่อ <ArrowRight size={17} /></Link>}
           </div>
         ) : (
           <div className="next-card"><div className="nx"><small>จบเท่าที่มีในตอนนี้</small><strong>ขอบคุณที่อ่านกับ MoonRead 🌙</strong></div></div>
@@ -637,10 +655,10 @@ function ChapterView({ chapter, neighbors, chapters, blocks, book, changeChapter
 
       <nav className="reader-bottom-nav" aria-label="ไปยังตอนก่อนหน้าหรือถัดไป">
         {neighbors.previous ? (
-          <Link tabIndex={footerTabIndex} prefetch={false} href={`${neighbors.previous.href}?${review ? "review" : "previous"}=1`} onNavigate={(e) => follow(e, neighbors.previous.href, review, true)}><ChevronLeft size={20} /><span><small>{chapterLabel(neighbors.previous)}</small><strong>{neighbors.previous.title}</strong></span></Link>
+          <Link tabIndex={footerTabIndex} prefetch={false} href={chapterDestination(neighbors.previous.href, previousIntent)} onNavigate={(e) => follow(e, neighbors.previous.href, previousIntent)}><ChevronLeft size={20} /><span><small>{chapterLabel(neighbors.previous)}</small><strong>{neighbors.previous.title}</strong></span></Link>
         ) : <span className="nav-placeholder" />}
         {neighbors.next ? (
-          <Link tabIndex={footerTabIndex} prefetch={false} className="next" href={neighbors.next.href} onNavigate={(e) => follow(e, neighbors.next.href)}><span><small>{chapterLabel(neighbors.next)}</small><strong>{neighbors.next.title}</strong></span><ChevronRight size={20} /></Link>
+          <Link tabIndex={footerTabIndex} prefetch={false} className="next" href={chapterDestination(nextHref, nextIntent)} onNavigate={(e) => follow(e, nextHref, nextIntent)}><span><small>{chapterLabel(neighbors.next)}</small><strong>{neighbors.next.title}</strong></span><ChevronRight size={20} /></Link>
         ) : <span className="nav-placeholder" />}
       </nav>
 
@@ -681,10 +699,11 @@ function ChapterView({ chapter, neighbors, chapters, blocks, book, changeChapter
                     <span className="cm"><Bookmark size={14} aria-hidden="true" fill="currentColor" /></span>
                   </a>;
                 }
-                const reviewTarget = review || (marked && !isCurrent && resume?.chapterId !== item.id);
-                return <Link key={item.id} ref={isCurrent ? activeChapter : null} aria-current={isCurrent ? "page" : undefined} prefetch={false} className={`ch-row${isCurrent ? " reading" : ""}`} href={reviewTarget ? `${item.href}?review=1` : item.href} onNavigate={(e) => { if (isCurrent) setTocOpen(false); follow(e, item.href, reviewTarget); }}>
+                const bookmarkReview = marked && !isCurrent && resume?.chapterId !== item.id;
+                const intent = bookmarkReview ? "review" : reviewMode;
+                return <Link key={item.id} ref={isCurrent ? activeChapter : null} aria-current={isCurrent ? "page" : undefined} prefetch={false} className={`ch-row${isCurrent ? " reading" : ""}`} href={chapterDestination(item.href, intent)} onNavigate={(e) => { if (isCurrent) setTocOpen(false); follow(e, item.href, intent); }}>
                   <span className="num">{String(chapterNumber(item)).padStart(3, "0")}</span>
-                   <span className="ct"><strong>{item.title}</strong>{reviewTarget && !review ? <small>อ่านทวน · เก็บจุดอ่านเดิม</small> : null}</span>
+                   <span className="ct"><strong>{item.title}</strong>{bookmarkReview && !review ? <small>อ่านทวน · เก็บจุดอ่านเดิม</small> : null}</span>
                   <span className="cm">{marked ? <Bookmark size={14} role="img" aria-label="คั่นไว้" fill="currentColor" color="var(--gold)" /> : null}</span>
                 </Link>;
               })}

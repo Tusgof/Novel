@@ -958,15 +958,19 @@ test("returning by keyboard to an earlier chapter keeps the passage and visible 
     await page.locator(".reader-quick-next").press("Enter");
     await page.waitForFunction(() => document.activeElement?.id === "reader-heading");
     assert.equal(await page.evaluate(() => scrollY), 0);
+    const saved = (await storedState(page)).positions["deep-sea-embers"].ch002.position;
     await page.getByRole("link", { name: "ตอนก่อนหน้า", exact: true }).press("Enter");
-    await page.waitForURL("**/read/ch002");
+    await page.waitForURL("**/read/ch002?previous=1");
     await page.waitForFunction(() => document.activeElement?.id === "reader-tools");
-    const location = await page.evaluate(() => {
+    const location = await page.evaluate(({ block, fraction }) => {
       const focused = document.activeElement.getBoundingClientRect();
       const title = document.getElementById("reader-heading").getBoundingClientRect();
-      return { y: scrollY, visible: focused.top >= 0 && focused.bottom <= innerHeight, titleOffscreen: title.bottom < 0 };
-    });
-    assert.ok(Math.abs(location.y - savedY) <= 2);
+      const paragraph = document.querySelector(".reader-article").children[block].getBoundingClientRect();
+      const readingLine = document.querySelector(".reader-topbar").offsetHeight + 8;
+      return { y: scrollY, aligned: Math.abs(paragraph.top + paragraph.height * fraction - readingLine) <= 2,
+        visible: focused.top >= 0 && focused.bottom <= innerHeight, titleOffscreen: title.bottom < 0 };
+    }, saved);
+    assert.equal(location.aligned, true, "the saved passage stays aligned below the taller review toolbar");
     assert.equal(location.visible, true);
     assert.equal(location.titleOffscreen, true);
     await page.keyboard.press(nativeTab);
@@ -987,10 +991,59 @@ test("Previous opens a finished chapter at its beginning", async () => {
     await page.waitForFunction(() => document.activeElement?.id === "reader-heading");
     assert.equal((await storedState(page)).positions["deep-sea-embers"].ch002.percent, 100);
     await page.getByRole("link", { name: "ตอนก่อนหน้า", exact: true }).press("Enter");
-    await page.waitForURL(`${baseUrl}/read/ch002`);
+    await page.waitForURL(`${baseUrl}/read/ch002?previous=1`);
     await page.waitForFunction(() => document.activeElement?.id === "reader-heading");
     assert.equal(await page.evaluate(() => scrollY), 0);
     assert.equal(await page.locator(".reader-progress-value").textContent(), "0%");
+  }, { seeded: false });
+});
+
+test("Next saves the new chapter immediately and Previous preserves it while rereading", async () => {
+  await withPage({ width: 1440, height: 900 }, async (page) => {
+    const saved = () => storedState(page).then((state) => state.progress["deep-sea-embers"]);
+    await page.goto(`${baseUrl}/read/ch001`, { waitUntil: "networkidle" });
+    await page.keyboard.press("End");
+    await page.waitForFunction(() => document.querySelector(".reader-progress-value")?.textContent === "100%");
+    await page.keyboard.press("Tab");
+    assert.equal(await activeIn(page, ".reader-end a.primary"), true);
+    await page.keyboard.press("Enter");
+    await page.waitForURL(`${baseUrl}/read/ch002`);
+    assert.equal((await saved()).chapterId, "ch002");
+    assert.equal((await saved()).percent, 0);
+    await page.goto(`${baseUrl}/history`, { waitUntil: "networkidle" });
+    const resume = page.locator(".history-grid .resume");
+    assert.equal(await resume.getAttribute("href"), "/read/ch002");
+    await resume.press("Enter");
+    await page.waitForURL(`${baseUrl}/read/ch002`);
+    await page.locator(".reader-bookmark").waitFor();
+    await page.keyboard.press("PageDown");
+    await page.evaluate(() => {
+      // Resume aligns text to the reading line, not inter-paragraph whitespace.
+      const line = document.querySelector(".reader-topbar").offsetHeight + 8;
+      const paragraph = [...document.querySelector(".reader-article").children].find((node) => node.getBoundingClientRect().bottom > line);
+      const gap = paragraph.getBoundingClientRect().top - line;
+      if (gap >= 0) scrollBy({ top: gap + 4, behavior: "instant" });
+    });
+    await page.waitForFunction(() => parseInt(document.querySelector(".reader-progress-value").textContent, 10) > 0);
+    const readingY = await page.evaluate(() => scrollY);
+
+    await page.getByRole("link", { name: "ตอนก่อนหน้า", exact: true }).press("Enter");
+    await page.waitForURL(`${baseUrl}/read/ch001?previous=1`);
+    await page.locator(".reader-review").waitFor();
+    const reading = await saved();
+    assert.ok(reading.chapterId === "ch002" && reading.percent > 0);
+    await page.keyboard.press("PageDown");
+    await page.waitForFunction(() => parseInt(document.querySelector(".reader-progress-value").textContent, 10) > 0);
+    await page.goto(`${baseUrl}/history`, { waitUntil: "networkidle" });
+    assert.deepEqual(await saved(), reading);
+    await resume.press("Enter");
+    await page.waitForFunction((y) => Math.abs(scrollY - y) <= 2, readingY);
+    await page.getByRole("link", { name: "ตอนก่อนหน้า", exact: true }).press("Enter");
+    await page.locator(".reader-review").waitFor();
+    await page.locator(".reader-quick-next").press("Enter");
+    await page.waitForURL(`${baseUrl}/read/ch002`);
+    await page.waitForFunction((y) => Math.abs(scrollY - y) <= 2, readingY);
+    assert.equal(await page.locator(".reader-review").count(), 0);
   }, { seeded: false });
 });
 
