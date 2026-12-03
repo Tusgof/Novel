@@ -20,6 +20,7 @@ export async function generateMetadata({ params }) {
 
 export default async function MultiBookPage({ params, searchParams }) {
   const { bookSlug } = await params;
+  const search = await searchParams;
   const manifest = getBookManifest(bookSlug);
   if (!manifest) notFound();
 
@@ -39,7 +40,7 @@ export default async function MultiBookPage({ params, searchParams }) {
   return (
     <>
       <AppHeader />
-      <BookDetail book={book} chapters={chapters.map(readerChapter)} initialSearch={chapterSearchParams(await searchParams)} />
+      <BookDetail book={book} chapters={chapters.map(readerChapter)} initialSearch={chapterSearchParams(search)} showBookmarks={search?.view === "bookmarks"} />
       <SiteFooter />
       <BottomNav />
     </>

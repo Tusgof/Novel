@@ -13,6 +13,8 @@ const appRoot = fileURLToPath(new URL("..", import.meta.url));
 const stateKey = "moonread-state-v1";
 const dseManifest = JSON.parse(fs.readFileSync(path.join(appRoot, "content/generated/manifest.json"), "utf8"));
 const engine = { chromium, firefox, webkit }[process.env.MOONREAD_BROWSER || "chromium"];
+// macOS WebKit's default Tab mode skips some controls; Option+Tab includes them.
+const nativeTab = engine?.name() === "webkit" && process.platform === "darwin" ? "Alt+Tab" : "Tab";
 if (!engine) throw new Error("MOONREAD_BROWSER must be chromium, firefox, or webkit");
 
 const seed = {
@@ -499,9 +501,10 @@ test("the focused TOC return row puts its bookmark and Discover next in keyboard
     const exit = page.getByRole("link", { name: "กลับหน้าแรก · ค้นพบ" });
     await exit.waitFor();
     await page.waitForFunction(() => document.activeElement?.id === "chapter-ch002");
-    await page.keyboard.press("Tab");
+    await page.waitForFunction(() => !document.querySelector("#chapter-ch002 + button")?.disabled);
+    await page.keyboard.press(nativeTab);
     assert.equal(await page.getByRole("button", { name: "คั่นหน้า ตอน 002" }).evaluate((button) => document.activeElement === button), true);
-    await page.keyboard.press("Tab");
+    await page.keyboard.press(nativeTab);
     assert.equal(await exit.evaluate((link) => document.activeElement === link), true);
     await page.keyboard.press("Enter");
     await page.waitForURL(`${baseUrl}/`);
@@ -655,8 +658,7 @@ test("typing in an anchored story contents keeps the keyboard search field in pl
     await page.getByRole("link", { name: "ดูสารบัญ" }).press("Enter");
     const search = page.getByRole("searchbox", { name: "ค้นหาตอน" });
     await page.waitForFunction(() => document.activeElement?.id === "book-contents" && scrollY > 200);
-    const tab = engine.name() === "webkit" && process.platform === "darwin" ? "Alt+Tab" : "Tab";
-    for (let step = 0; step < 3; step++) await page.keyboard.press(tab);
+    for (let step = 0; step < 3; step++) await page.keyboard.press(nativeTab);
     assert.equal(await search.evaluate((input) => document.activeElement === input), true);
     const initialY = (await search.boundingBox()).y;
     for (const [key, query] of [["0", "0"], ["0", "00"], ["2", "002"]]) {
@@ -956,7 +958,7 @@ test("returning by keyboard to an earlier chapter keeps the passage and visible 
     await page.locator(".reader-quick-next").press("Enter");
     await page.waitForFunction(() => document.activeElement?.id === "reader-heading");
     assert.equal(await page.evaluate(() => scrollY), 0);
-    await page.locator('.reader-stepper a[href="/read/ch002"]').press("Enter");
+    await page.getByRole("link", { name: "ตอนก่อนหน้า", exact: true }).press("Enter");
     await page.waitForURL("**/read/ch002");
     await page.waitForFunction(() => document.activeElement?.id === "reader-tools");
     const location = await page.evaluate(() => {
@@ -967,9 +969,28 @@ test("returning by keyboard to an earlier chapter keeps the passage and visible 
     assert.ok(Math.abs(location.y - savedY) <= 2);
     assert.equal(location.visible, true);
     assert.equal(location.titleOffscreen, true);
-    await page.keyboard.press("Tab");
+    await page.keyboard.press(nativeTab);
     assert.equal(await activeIn(page, ".reader-bookmark"), true);
     assert.equal(await page.evaluate(() => scrollY), location.y);
+  }, { seeded: false });
+});
+
+test("Previous opens a finished chapter at its beginning", async () => {
+  await withPage({ width: 1440, height: 900 }, async (page) => {
+    await page.goto(`${baseUrl}/read/ch002`, { waitUntil: "networkidle" });
+    await page.keyboard.press("End");
+    await page.waitForFunction(() => document.querySelector(".reader-progress-value")?.textContent === "100%");
+    await page.keyboard.press("Tab");
+    assert.equal(await activeIn(page, ".reader-end a.primary"), true);
+    await page.keyboard.press("Enter");
+    await page.waitForURL(`${baseUrl}/read/ch003`);
+    await page.waitForFunction(() => document.activeElement?.id === "reader-heading");
+    assert.equal((await storedState(page)).positions["deep-sea-embers"].ch002.percent, 100);
+    await page.getByRole("link", { name: "ตอนก่อนหน้า", exact: true }).press("Enter");
+    await page.waitForURL(`${baseUrl}/read/ch002`);
+    await page.waitForFunction(() => document.activeElement?.id === "reader-heading");
+    assert.equal(await page.evaluate(() => scrollY), 0);
+    assert.equal(await page.locator(".reader-progress-value").textContent(), "0%");
   }, { seeded: false });
 });
 
@@ -1120,8 +1141,6 @@ test("mobile discovery and book detail keep the first decision visible", async (
       const chips = page.locator(".catalog-filters button.chip");
       const count = await chips.count();
       assert.ok(count > 1);
-      // macOS WebKit's default Tab mode skips buttons; Option+Tab includes them.
-      const tabKey = engine.name() === "webkit" && process.platform === "darwin" ? "Alt+Tab" : "Tab";
       await chips.first().focus();
       for (let index = 0; index < count; index++) {
         await page.waitForFunction((i) => {
@@ -1130,7 +1149,7 @@ test("mobile discovery and book detail keep the first decision visible", async (
           return document.activeElement === chip && box?.top >= document.querySelector(".appbar").getBoundingClientRect().bottom &&
             box.bottom <= document.querySelector(".botnav").getBoundingClientRect().top;
         }, index, { timeout: 5000 });
-        if (index + 1 < count) await page.keyboard.press(tabKey);
+        if (index + 1 < count) await page.keyboard.press(nativeTab);
       }
       await page.goto(`${baseUrl}${horrorBook}`, { waitUntil: "networkidle" });
       const read = await page.getByRole("link", { name: "เริ่มอ่าน" }).boundingBox();
@@ -1388,6 +1407,34 @@ test("reader contents can show and reopen saved passages without leaving the rea
     await page.locator(".review-toolbar-link").tap();
     await page.waitForURL(`${baseUrl}/read/ch002`);
     await page.waitForFunction((y) => Math.abs(scrollY - y) <= 2, readingY);
+  }, { seeded: false, hasTouch: true });
+});
+
+test("the full contents has a direct path to the story's saved passage", async () => {
+  await withPage({ width: 375, height: 600 }, async (page) => {
+    const slug = "deep-sea-embers";
+    await page.goto(`${baseUrl}/read/ch002`, { waitUntil: "networkidle" });
+    await page.evaluate(() => scrollTo({ top: 1400, behavior: "instant" }));
+    await page.getByRole("button", { name: "คั่นหน้า" }).tap();
+    await page.locator('.reader-bookmark[aria-pressed="true"]').waitFor();
+    const marked = (await storedState(page)).bookmarks[slug][0].position;
+    await page.evaluate(() => scrollTo({ top: 2400, behavior: "instant" }));
+    await page.getByRole("link", { name: "กลับไปสารบัญ", exact: true }).tap();
+    await page.waitForURL("**/chapters?range=1#chapter-ch002");
+    const latest = (await storedState(page)).progress[slug];
+    assert.ok(latest.position.block > marked.block);
+    const bookmarkLink = page.locator(".toc-list").getByRole("link", { name: "ที่คั่นในเรื่องนี้" });
+    await bookmarkLink.tap();
+    await page.waitForURL(`${baseUrl}/book?view=bookmarks#book-contents`);
+    assert.equal(await page.getByRole("button", { name: "ที่คั่น (1)", exact: true }).getAttribute("aria-pressed"), "true");
+    await page.locator('.toc-list a[href="/read/ch002?review=1"]').tap();
+    await page.waitForURL(`${baseUrl}/read/ch002?review=1`);
+    await page.locator(".reader-review").waitFor();
+    await page.waitForFunction(({ block, fraction }) => {
+      const rect = document.querySelector(".reader-article").children[block].getBoundingClientRect();
+      return Math.abs(rect.top + rect.height * fraction - document.querySelector(".reader-topbar").offsetHeight - 8) <= 2;
+    }, marked);
+    assert.deepEqual((await storedState(page)).progress[slug], latest);
   }, { seeded: false, hasTouch: true });
 });
 

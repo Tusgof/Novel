@@ -159,13 +159,13 @@ export default function ReaderShell({ chapter, neighbors, chapters, blocks, book
     return () => window.removeEventListener("popstate", restore);
   }, [chapters]);
 
-  const changeChapter = useCallback((content, review) => {
+  const changeChapter = useCallback((content, review, previous) => {
     const href = content.chapter.href;
     cached.current.delete(href);
     cached.current.set(href, content);
     if (cached.current.size > 24) cached.current.delete(cached.current.keys().next().value);
     activeHref.current = href;
-    window.history.pushState({ moonreadChapter: true }, "", review ? `${href}?review=1` : href);
+    window.history.pushState({ moonreadChapter: true }, "", href + (review ? "?review=1" : previous ? "?previous=1" : ""));
     scrollToReadingPosition(0);
     setCurrent(content);
   }, []);
@@ -228,7 +228,7 @@ function ChapterView({ chapter, neighbors, chapters, blocks, book, changeChapter
     if (list) list.scrollTop = row.offsetTop - list.clientHeight / 2 + row.offsetHeight / 2;
   }, [tocOpen]);
 
-  const navigate = useCallback(async (href, { reviewTarget = reviewing.current } = {}) => {
+  const navigate = useCallback(async (href, { reviewTarget = reviewing.current, previous = false } = {}) => {
     if (href === chapter.href) return;
     pendingNavigation.current?.abort();
     const controller = new AbortController();
@@ -244,7 +244,7 @@ function ChapterView({ chapter, neighbors, chapters, blocks, book, changeChapter
       if (target) {
         const content = await response.json();
         if (content.chapter?.href !== href || !Array.isArray(content.blocks) || !content.neighbors) throw new Error("incomplete chapter");
-        if (!controller.signal.aborted) { flushPosition.current?.(); changeChapter(content, reviewTarget); }
+        if (!controller.signal.aborted) { flushPosition.current?.(); changeChapter(content, reviewTarget, previous); }
       } else if (!controller.signal.aborted) {
         flushPosition.current?.();
         // Use a document boundary when leaving the reader so browser Back
@@ -253,7 +253,7 @@ function ChapterView({ chapter, neighbors, chapters, blocks, book, changeChapter
         window.location.assign(href);
       }
     } catch {
-      if (!controller.signal.aborted) setFailure({ href, reviewTarget, title: chapters.find((item) => item.href === href)?.title });
+      if (!controller.signal.aborted) setFailure({ href, reviewTarget, previous, title: chapters.find((item) => item.href === href)?.title });
     } finally {
       if (!controller.signal.aborted) setLoadingHref(null);
     }
@@ -320,10 +320,10 @@ function ChapterView({ chapter, neighbors, chapters, blocks, book, changeChapter
     target.focus({ preventScroll: true });
   }
 
-  function follow(event, href, reviewTarget = reviewing.current) {
+  function follow(event, href, reviewTarget = reviewing.current, previous = false) {
     event.preventDefault();
     cancelCountdown();
-    void navigate(href, { reviewTarget });
+    void navigate(href, { reviewTarget, previous });
   }
 
   function update(patch) {
@@ -377,10 +377,11 @@ function ChapterView({ chapter, neighbors, chapters, blocks, book, changeChapter
   useEffect(() => {
     const saved = ReaderStore.getChapterPosition(slug, chapter.id);
     const params = new URLSearchParams(window.location.search);
-    const restart = params.has("start");
+    const previous = params.has("previous");
+    const restart = params.has("start") || (previous && saved?.percent === 100);
     const fromBookmark = !restart && params.has("bookmark");
     reviewing.current = params.has("review");
-    if (restart) window.history.replaceState(window.history.state, "", chapter.href);
+    if (restart || previous) window.history.replaceState(window.history.state, "", chapter.href + window.location.hash);
     document.title = book?.title && slug !== "deep-sea-embers" ? `${chapter.title} | ${book.title} | MoonRead` : `${chapter.title} | MoonRead`;
     let ready = false, disposed = false, saveTimer, frame, pending, lastAnchor;
     const inset = () => (topbar.current?.offsetHeight || 0) + 8;
@@ -566,7 +567,7 @@ function ChapterView({ chapter, neighbors, chapters, blocks, book, changeChapter
           <button className="text-button" type="button" onClick={keepReadingHere}>บันทึกจุดอ่านที่นี่</button>
         </div> : null}
         <nav className="reader-stepper" aria-label="เปลี่ยนตอนระหว่างอ่าน">
-          {neighbors.previous ? <Link prefetch={false} href={neighbors.previous.href} onNavigate={(e) => follow(e, neighbors.previous.href)}><ChevronLeft size={16} /> ตอนก่อนหน้า</Link> : <span />}
+          {neighbors.previous ? <Link prefetch={false} href={`${neighbors.previous.href}?${review ? "review" : "previous"}=1`} onNavigate={(e) => follow(e, neighbors.previous.href, review, true)}><ChevronLeft size={16} /> ตอนก่อนหน้า</Link> : <span />}
           {neighbors.next ? <Link prefetch={false} className="reader-quick-next" href={neighbors.next.href} onNavigate={(e) => follow(e, neighbors.next.href)}>ตอนถัดไป <ChevronRight size={16} /></Link> : <span />}
         </nav>
         {!tocOpen && navigationMessage ? <div className="reader-retry">{navigationMessage}</div> : null}
@@ -632,7 +633,7 @@ function ChapterView({ chapter, neighbors, chapters, blocks, book, changeChapter
 
       <nav className="reader-bottom-nav" aria-label="ไปยังตอนก่อนหน้าหรือถัดไป">
         {neighbors.previous ? (
-          <Link tabIndex={footerTabIndex} prefetch={false} href={neighbors.previous.href} onNavigate={(e) => follow(e, neighbors.previous.href)}><ChevronLeft size={20} /><span><small>{chapterLabel(neighbors.previous)}</small><strong>{neighbors.previous.title}</strong></span></Link>
+          <Link tabIndex={footerTabIndex} prefetch={false} href={`${neighbors.previous.href}?${review ? "review" : "previous"}=1`} onNavigate={(e) => follow(e, neighbors.previous.href, review, true)}><ChevronLeft size={20} /><span><small>{chapterLabel(neighbors.previous)}</small><strong>{neighbors.previous.title}</strong></span></Link>
         ) : <span className="nav-placeholder" />}
         {neighbors.next ? (
           <Link tabIndex={footerTabIndex} prefetch={false} className="next" href={neighbors.next.href} onNavigate={(e) => follow(e, neighbors.next.href)}><span><small>{chapterLabel(neighbors.next)}</small><strong>{neighbors.next.title}</strong></span><ChevronRight size={20} /></Link>

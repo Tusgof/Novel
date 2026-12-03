@@ -6,6 +6,7 @@ import { getManifest } from "../../lib/chapters";
 import { chapterSearchParams } from "../../lib/chapter-search";
 
 export default async function BookPage({ searchParams }) {
+  const search = await searchParams;
   const manifest = getManifest();
   const { novel, summary, chapters } = manifest;
   const book = {
@@ -23,7 +24,7 @@ export default async function BookPage({ searchParams }) {
   return (
     <>
       <AppHeader />
-      <BookDetail book={book} chapters={chapters} initialSearch={chapterSearchParams(await searchParams)} />
+      <BookDetail book={book} chapters={chapters} initialSearch={chapterSearchParams(search)} showBookmarks={search?.view === "bookmarks"} />
       <SiteFooter />
       <BottomNav />
     </>

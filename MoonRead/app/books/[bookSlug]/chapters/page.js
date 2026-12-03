@@ -51,7 +51,7 @@ export default async function BookChaptersPage({ params, searchParams }) {
           <div className="stat-card"><b>{manifest.summary.total}</b><span>จำนวนตอนทั้งหมด</span></div>
         </section>
 
-        <ChapterList chapters={manifest.chapters.map(readerChapter)} slug={bookSlug} initialSearch={chapterSearchParams(await searchParams)} />
+        <ChapterList chapters={manifest.chapters.map(readerChapter)} slug={bookSlug} storyHref={`/books/${bookSlug}`} initialSearch={chapterSearchParams(await searchParams)} />
       </main>
 
       <SiteFooter />

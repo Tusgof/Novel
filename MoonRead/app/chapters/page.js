@@ -21,7 +21,7 @@ export default async function ChaptersPage({ searchParams }) {
           <p>รวม {summary.available} ตอนที่พร้อมอ่าน — ตอนที่ยังไม่พร้อมจะแสดงเป็นรายการปิดไว้จนกว่าจะเข้าคลัง</p>
         </section>
 
-        <ChapterList chapters={chapters.map(readerChapter)} slug={novel.slug} initialSearch={chapterSearchParams(await searchParams)} />
+        <ChapterList chapters={chapters.map(readerChapter)} slug={novel.slug} storyHref="/book" initialSearch={chapterSearchParams(await searchParams)} />
       </main>
       <SiteFooter />
       <BottomNav />

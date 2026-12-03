@@ -11,10 +11,10 @@ import { episodeLabel as chLabel } from "../lib/chapter-number";
 import { bookSynopsis } from "../lib/book-synopsis";
 import { bookmarkDestination } from "../lib/bookmark-links";
 
-export default function BookDetail({ book, chapters, initialSearch }) {
+export default function BookDetail({ book, chapters, initialSearch, showBookmarks }) {
   const store = useReaderStore();
   const ready = store.ready;
-  const [tab, setTab] = useState("toc");
+  const [tab, setTab] = useState(showBookmarks ? "marks" : "toc");
   const contentsTabs = useRef(null);
   const bookmarksPanel = useRef(null);
 
@@ -103,7 +103,7 @@ export default function BookDetail({ book, chapters, initialSearch }) {
 
           {tab === "marks" && (
             <div ref={bookmarksPanel} className="section" style={{ marginTop: 20 }}>
-              {marks.length ? (
+              {!ready ? <p role="status">กำลังเปิดที่คั่น…</p> : marks.length ? (
                 <div className="toc-list">
                   {marks.map((m) => {
                     const c = chapters.find((x) => x.id === m.id && x.status === "available");
