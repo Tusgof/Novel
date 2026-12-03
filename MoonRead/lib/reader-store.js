@@ -105,8 +105,12 @@ export const ReaderStore = {
     const current = state.progress[slug];
     return current?.chapterId === id ? current : record(state.positions[slug])[id];
   },
-  setProgress(slug, entry) {
+  setProgress(slug, entry, { intentional = false } = {}) {
     const s = latest();
+    const current = s.progress[slug];
+    // A chapter opened at the top must not take over an existing reading spot.
+    if (!intentional && current && current.chapterId !== entry.chapterId &&
+        !entry.position && entry.percent === 0 && (current.position || current.percent > 0)) return;
     const previous = record(s.positions[slug]);
     const positions = { ...previous, [entry.chapterId]: { chapterId: entry.chapterId, percent: entry.percent, position: entry.position } };
     commit({ ...s, positions: { ...s.positions, [slug]: positions }, progress: { ...s.progress, [slug]: { ...entry, updatedAt: Date.now() } } });

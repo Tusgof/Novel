@@ -1438,6 +1438,53 @@ test("the full contents has a direct path to the story's saved passage", async (
   }, { seeded: false, hasTouch: true });
 });
 
+test("opening an unread chapter without reading does not replace a saved passage", async () => {
+  await withPage({ width: 375, height: 600 }, async (page) => {
+    const slug = "ten-day-ultimatum";
+    const book = `/books/${slug}`;
+    const reading = `${book}/read/ch008`;
+    const preview = `${book}/read/ch025`;
+    const progress = () => storedState(page).then((state) => state.progress[slug]);
+    await page.goto(`${baseUrl}${reading}`, { waitUntil: "networkidle" });
+    await page.evaluate(() => scrollTo({ top: 1700, behavior: "instant" }));
+    await page.waitForFunction(() => parseInt(document.querySelector(".reader-progress-value").textContent, 10) > 0);
+    const readingY = await page.evaluate(() => scrollY);
+    await page.getByRole("link", { name: "กลับไปสารบัญ" }).tap();
+    await page.waitForURL(`**${book}/chapters?range=1#chapter-ch008`);
+    const saved = await progress();
+    assert.equal(saved.chapterId, "ch008");
+    assert.ok(saved.percent > 0);
+
+    const search = page.getByRole("searchbox", { name: "ค้นหาตอน" });
+    await search.fill("025");
+    await page.locator(`.toc-list a[href="${preview}"]`).tap();
+    await page.waitForURL(`${baseUrl}${preview}`);
+    await page.locator(".reader-bookmark").waitFor();
+    assert.equal(await page.evaluate(() => scrollY), 0);
+    assert.equal(await page.locator(".reader-progress-value").textContent(), "0%");
+
+    const history = await page.context().newPage();
+    try {
+      await page.close();
+      await history.goto(`${baseUrl}/history`, { waitUntil: "networkidle" });
+      const resume = history.locator(".history-grid .resume");
+      assert.equal(await resume.getAttribute("href"), reading);
+      assert.deepEqual((await storedState(history)).progress[slug], saved);
+      await resume.tap();
+      await history.waitForFunction((y) => Math.abs(scrollY - y) <= 2, readingY);
+
+      await history.goto(`${baseUrl}${preview}`, { waitUntil: "networkidle" });
+      await history.evaluate(() => scrollTo({ top: 1200, behavior: "instant" }));
+      await history.waitForFunction(() => parseInt(document.querySelector(".reader-progress-value").textContent, 10) > 0);
+      await history.goto(`${baseUrl}/history`, { waitUntil: "networkidle" });
+      assert.equal(await resume.getAttribute("href"), preview);
+      assert.ok((await storedState(history)).progress[slug].percent > 0);
+    } finally {
+      await history.close();
+    }
+  }, { seeded: false, hasTouch: true });
+});
+
 test("an earlier bookmark in the same chapter does not replace a newer reading position", async () => {
   await withPage({ width: 360, height: 600 }, async (page) => {
     const slug = "deep-sea-embers";

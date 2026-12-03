@@ -366,7 +366,7 @@ function ChapterView({ chapter, neighbors, chapters, blocks, book, changeChapter
       if (!position) return;
       reviewExitAnchor.current = null;
       restorePosition(article.current, topbar.current, position.anchor);
-      flushPosition.current?.();
+      flushPosition.current?.({ intentional: true });
       topbar.current?.querySelector("#reader-tools")?.focus({ preventScroll: true });
       return;
     }
@@ -378,17 +378,21 @@ function ChapterView({ chapter, neighbors, chapters, blocks, book, changeChapter
     const saved = ReaderStore.getChapterPosition(slug, chapter.id);
     const params = new URLSearchParams(window.location.search);
     const previous = params.has("previous");
-    const restart = params.has("start") || (previous && saved?.percent === 100);
+    let explicitStart = params.has("start");
+    const restart = explicitStart || (previous && saved?.percent === 100);
     const fromBookmark = !restart && params.has("bookmark");
     reviewing.current = params.has("review");
     if (restart || previous) window.history.replaceState(window.history.state, "", chapter.href + window.location.hash);
     document.title = book?.title && slug !== "deep-sea-embers" ? `${chapter.title} | ${book.title} | MoonRead` : `${chapter.title} | MoonRead`;
     let ready = false, disposed = false, saveTimer, frame, pending, lastAnchor;
     const inset = () => (topbar.current?.offsetHeight || 0) + 8;
-    const flush = () => {
+    const flush = ({ intentional = false } = {}) => {
       clearTimeout(saveTimer);
       if (!pending) return;
-      if (!reviewing.current) ReaderStore.setProgress(slug, pending);
+      if (!reviewing.current) {
+        ReaderStore.setProgress(slug, pending, { intentional: intentional || explicitStart });
+        explicitStart = false;
+      }
       pending = undefined;
     };
     const measure = () => {
@@ -409,8 +413,8 @@ function ChapterView({ chapter, neighbors, chapters, blocks, book, changeChapter
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(measure);
     };
-    const onPageExit = () => { measure(); flush(); };
-    flushPosition.current = onPageExit;
+    flushPosition.current = (options) => { measure(); flush(options); };
+    const onPageExit = () => flushPosition.current?.();
     const onVisibility = () => { if (document.hidden) onPageExit(); };
     const onPageReturn = (event) => { if (event.persisted) leaving.current = false; };
     const onResize = () => {
