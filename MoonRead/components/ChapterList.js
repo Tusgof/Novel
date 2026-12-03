@@ -1,30 +1,41 @@
 "use client";
 
-import Link from "next/link";
-import { Bookmark, CheckCircle2, Clock3, Lock, XCircle } from "lucide-react";
+import { Fragment } from "react";
+import { Bookmark, Compass } from "lucide-react";
 import ChapterFinder from "./ChapterFinder";
-import { chapterNumber } from "../lib/chapter-number";
+import ChapterRow from "./ChapterRow";
+import { bookmarkDestination, earlierChapterDestination } from "../lib/bookmark-links";
 import { useReaderStore } from "../lib/reader-store";
 
-export default function ChapterList({ chapters, slug }) {
+export default function ChapterList({ chapters, slug, initialSearch, storyHref }) {
   const store = useReaderStore();
-  return <ChapterFinder chapters={chapters} renderRows={(filtered) => (
-    <div className="toc-list">
-      {filtered.map((chapter) => {
-        const available = chapter.status === "available";
-        const number = String(chapterNumber(chapter)).padStart(3, "0");
-        const marked = available && store.isBookmarked(slug, chapter.id);
-        const review = marked && store.getProgress(slug)?.chapterId !== chapter.id;
-        const Icon = marked ? Bookmark : available ? CheckCircle2 : chapter.status === "rejected" ? XCircle : Lock;
-        const inner = <>
-          <span className="num">{number}</span>
-          <span className="ct"><small>ตอน {number}{available ? <> · ผู้แปล <span className="translator">{chapter.translator}</span></> : null}</small><strong>{available ? chapter.title : `ตอน ${number} ยังไม่พร้อมอ่าน`}</strong></span>
-          <span className="cm"><Clock3 size={13} /> {available ? `${chapter.readingMinutes} น.` : chapter.status === "rejected" ? "รอตรวจไฟล์" : "ยังไม่พร้อม"}</span>
-          <span className={`ch-state ${chapter.status}`}><Icon size={18} fill={marked ? "currentColor" : "none"} aria-label={marked ? "คั่นไว้" : undefined} role={marked ? "img" : undefined} /></span>
-        </>;
-        return available ? <Link className="ch-row" href={review ? `${chapter.href}?review=1` : chapter.href} key={chapter.id} prefetch={false}>{inner}</Link>
-          : <div className="ch-row disabled" key={chapter.id} aria-disabled="true">{inner}</div>;
-      })}
-    </div>
-  )} />;
+  const progress = store.getProgress(slug);
+  const hasBookmarks = store.bookmarksFor(slug).length > 0;
+  const marksHref = `${storyHref}?view=bookmarks#book-contents`;
+  const bookmarkLink = <a className="toc-discover text-link" href={marksHref}><Bookmark size={16} aria-hidden="true" /> ที่คั่นในเรื่องนี้</a>;
+  return (
+    <>
+      {hasBookmarks ? bookmarkLink : null}
+      <ChapterFinder chapters={chapters} initialSearch={initialSearch} renderRows={(filtered, returnChapterId) => (
+        <div className="toc-list">
+          {filtered.map((chapter) => {
+            const reading = progress?.chapterId === chapter.id;
+            const destination = progress && !reading && store.isBookmarked(slug, chapter.id)
+              ? bookmarkDestination(chapter, progress)
+              : earlierChapterDestination(chapter, progress);
+            const returnRow = chapter.status === "available" && chapter.id === returnChapterId;
+            return <Fragment key={chapter.id}>
+              {returnRow ? (
+                // Use document navigation to start Discover at the top.
+                // eslint-disable-next-line @next/next/no-html-link-for-pages
+                <a className="pill-btn ghost toc-discover" href="/" tabIndex={0}><Compass size={16} aria-hidden="true" /> กลับหน้าแรก · ค้นพบ</a>
+              ) : null}
+              <ChapterRow slug={slug} chapter={chapter} store={store} reading={reading} destination={destination} linkId={`chapter-${chapter.id}`} />
+              {returnRow && hasBookmarks ? bookmarkLink : null}
+            </Fragment>;
+          })}
+        </div>
+      )} />
+    </>
+  );
 }

@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useSyncExternalStore } from "react";
+import { READER_STORAGE_KEY as KEY, LEGACY_READER_SETTINGS as LEGACY_SETTINGS } from "./reader-preferences";
 
 // MoonRead client store — reading progress, bookmarks, favorites, history,
 // and reader settings. Persists to localStorage; simple pub/sub for React.
@@ -8,9 +9,6 @@ import { useMemo, useSyncExternalStore } from "react";
 // Server render and the first client (hydration) render both use the frozen
 // empty snapshot, so storage never leaks into SSR markup and hydration cannot
 // diverge. The persisted client snapshot only becomes visible after hydration.
-const KEY = "moonread-state-v1";
-const LEGACY_SETTINGS = ["moonread-reader-settings", "dse-reader-settings"];
-
 const defaultReader = {
   theme: "paper",
   fontSize: 20,
@@ -107,8 +105,12 @@ export const ReaderStore = {
     const current = state.progress[slug];
     return current?.chapterId === id ? current : record(state.positions[slug])[id];
   },
-  setProgress(slug, entry) {
+  setProgress(slug, entry, { intentional = false } = {}) {
     const s = latest();
+    const current = s.progress[slug];
+    // A chapter opened at the top must not take over an existing reading spot.
+    if (!intentional && current && current.chapterId !== entry.chapterId &&
+        !entry.position && entry.percent === 0 && (current.position || current.percent > 0)) return;
     const previous = record(s.positions[slug]);
     const positions = { ...previous, [entry.chapterId]: { chapterId: entry.chapterId, percent: entry.percent, position: entry.position } };
     commit({ ...s, positions: { ...s.positions, [slug]: positions }, progress: { ...s.progress, [slug]: { ...entry, updatedAt: Date.now() } } });
@@ -121,16 +123,18 @@ export const ReaderStore = {
   },
 
   bookmarksFor(slug) { return getSnapshot().bookmarks[slug] || []; },
+  getBookmark(slug, id) { return ReaderStore.bookmarksFor(slug).find((b) => b.id === id); },
   isBookmarked(slug, id) { return (getSnapshot().bookmarks[slug] || []).some((b) => b.id === id); },
-  toggleBookmark(slug, chapter) {
+  toggleBookmark(slug, chapter, position) {
     const s = latest();
     const list = s.bookmarks[slug] || [];
     const exists = list.some((b) => b.id === chapter.id);
     const next = exists
       ? list.filter((b) => b.id !== chapter.id)
-      : [...list, { id: chapter.id, number: chapter.number, title: chapter.title, href: chapter.href }]
+      : [...list, { id: chapter.id, number: chapter.number, title: chapter.title, href: chapter.href, position }]
           .sort((a, b) => a.number - b.number);
     commit({ ...s, bookmarks: { ...s.bookmarks, [slug]: next } });
+    return { bookmarked: !exists, persisted: !memoryOnly };
   },
 
   isFavorite(slug) { return getSnapshot().favorites.includes(slug); },
@@ -152,6 +156,7 @@ export const ReaderStore = {
 function readerFacade(snapshot) {
   return {
     snapshot,
+    ready: snapshot !== emptySnapshot,
     get: () => snapshot,
     getProgress: (slug) => snapshot.progress[slug] || null,
     history: () => Object.entries(snapshot.progress)
