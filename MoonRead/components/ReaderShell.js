@@ -201,6 +201,7 @@ function ChapterView({ chapter, neighbors, chapters, blocks, book, changeChapter
   const [tocBookmarks, setTocBookmarks] = useState(false);
   const [progress, setProgress] = useState(0);
   const [countdown, setCountdown] = useState(null);
+  const [countdownPaused, setCountdownPaused] = useState(false);
   const [atEnd, setAtEnd] = useState(false);
   const [endInView, setEndInView] = useState(false);
   const [countdownAllowed, setCountdownAllowed] = useState(true);
@@ -217,6 +218,7 @@ function ChapterView({ chapter, neighbors, chapters, blocks, book, changeChapter
   const heading = useRef(null);
   const quickTools = useRef(null);
   const endAction = useRef(null);
+  const refocusEndAction = useRef(false);
   const endSection = useRef(null);
   const activeChapter = useRef(null);
   const pendingNavigation = useRef(null);
@@ -495,7 +497,17 @@ function ChapterView({ chapter, neighbors, chapters, blocks, book, changeChapter
   useEffect(() => {
     if (review || !settings.autoAdvance || !nextHref || !atEnd || !countdownAllowed || settingsOpen || tocOpen || document.hidden) return;
     let n = 5;
-    const start = setTimeout(() => setCountdown(n), 0);
+    const shouldPause = () => {
+      if (document.activeElement?.hasAttribute("data-cancel-auto-next")) return true;
+      const selection = document.getSelection();
+      return Boolean(article.current && selection?.rangeCount && !selection.isCollapsed &&
+        selection.getRangeAt(0).intersectsNode(article.current));
+    };
+    const updatePause = () => setCountdownPaused(shouldPause());
+    const start = setTimeout(() => {
+      updatePause();
+      setCountdown(n);
+    }, 0);
     const stop = () => {
       clearTimeout(start);
       clearInterval(timer);
@@ -504,16 +516,23 @@ function ChapterView({ chapter, neighbors, chapters, blocks, book, changeChapter
     };
     const timer = setInterval(() => {
       if (document.hidden || !navigator.onLine || document.documentElement.scrollHeight - window.innerHeight - window.scrollY > 8) { stop(); return; }
+      if (shouldPause()) return;
       n -= 1;
       if (n > 0) setCountdown(n);
       else { stop(); void navigate(nextHref, { intent: "next" }); }
     }, 1000);
     const suppressHiddenTab = () => { if (document.hidden) stop(); };
     document.addEventListener("visibilitychange", suppressHiddenTab);
+    document.addEventListener("selectionchange", updatePause);
+    document.addEventListener("focusin", updatePause);
+    document.addEventListener("focusout", updatePause);
     return () => {
       clearTimeout(start);
       clearInterval(timer);
       document.removeEventListener("visibilitychange", suppressHiddenTab);
+      document.removeEventListener("selectionchange", updatePause);
+      document.removeEventListener("focusin", updatePause);
+      document.removeEventListener("focusout", updatePause);
     };
   }, [atEnd, countdownAllowed, nextHref, navigate, review, settings.autoAdvance, settingsOpen, tocOpen]);
 
@@ -531,6 +550,11 @@ function ChapterView({ chapter, neighbors, chapters, blocks, book, changeChapter
     setSettingsOpen(true);
   }
   const shownCountdown = atEnd && countdownAllowed ? countdown : null;
+  useLayoutEffect(() => {
+    if (shownCountdown !== null || !refocusEndAction.current) return;
+    refocusEndAction.current = false;
+    endAction.current?.focus({ preventScroll: true });
+  }, [shownCountdown]);
 
   const readerStyle = {
     "--reader-font-family": fontVarFor(settings.fontFamily),
@@ -640,12 +664,17 @@ function ChapterView({ chapter, neighbors, chapters, blocks, book, changeChapter
               <i>{shownCountdown ?? "▸"}</i>
             </div>
             <div className="nx">
-              <small role="status">{shownCountdown !== null ? "กำลังไปตอนถัดไปอัตโนมัติ…" : "ตอนถัดไป"}</small>
+              <small role="status">{shownCountdown === null ? "ตอนถัดไป" : countdownPaused
+                ? `หยุดนับถอยหลังชั่วคราว · เหลือ ${shownCountdown} วินาที`
+                : `ไปตอนถัดไปอัตโนมัติใน ${shownCountdown} วินาที`}</small>
               <strong>{chapterLabel(neighbors.next)} · {neighbors.next.title}</strong>
               {gap ? <small>ตอน {missingLabel} ยังไม่พร้อมอ่านบน MoonRead</small> : null}
             </div>
             {shownCountdown !== null
-              ? <button ref={endAction} tabIndex={footerTabIndex} className="pill-btn ghost" type="button" onClick={cancelCountdown}>ยกเลิก</button>
+              ? <button ref={endAction} tabIndex={footerTabIndex} className="pill-btn ghost" type="button" data-cancel-auto-next onClick={(event) => {
+                refocusEndAction.current = document.activeElement === event.currentTarget;
+                cancelCountdown();
+              }}>ยกเลิก</button>
               : <Link ref={endAction} tabIndex={footerTabIndex} prefetch={false} className="pill-btn primary" href={chapterDestination(nextHref, nextIntent)} onNavigate={(e) => follow(e, nextHref, nextIntent)}>อ่านต่อ <ArrowRight size={17} /></Link>}
           </div>
         ) : (

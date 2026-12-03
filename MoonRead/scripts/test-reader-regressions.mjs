@@ -535,6 +535,53 @@ test("auto advance is opt-in and opening settings cancels the countdown", async 
   }, { seeded: false });
 });
 
+test("auto advance waits for text selection and keyboard focus on Cancel", async () => {
+  for (const interaction of ["selection", "keyboard"]) {
+    await withPage({ width: 1440, height: 900 }, async (page) => {
+      await page.goto(`${baseUrl}/read/ch001`, { waitUntil: "networkidle" });
+      await page.getByRole("button", { name: "ตั้งค่าการอ่าน" }).click();
+      await page.getByRole("button", { name: "เลื่อนตอนถัดไปอัตโนมัติ" }).click();
+      await page.keyboard.press("Escape");
+      await page.evaluate(() => scrollTo({ top: document.documentElement.scrollHeight, behavior: "instant" }));
+      const cancel = page.getByRole("button", { name: "ยกเลิก", exact: true });
+      await cancel.waitFor();
+      if (interaction === "keyboard") {
+        await page.locator(".reader-article").evaluate((article) => article.focus({ preventScroll: true }));
+        await page.keyboard.press("Tab");
+        assert.equal(await cancel.evaluate((control) => document.activeElement === control), true);
+      } else {
+        await page.locator(".reader-article p").last().evaluate((paragraph) => {
+          const range = document.createRange();
+          range.selectNodeContents(paragraph);
+          window.getSelection().removeAllRanges();
+          window.getSelection().addRange(range);
+        });
+      }
+
+      // Wait longer than the entire unpaused countdown that used to navigate.
+      await page.waitForTimeout(5300);
+      assert.equal(page.url(), `${baseUrl}/read/ch001`, `the chapter must stay open during ${interaction}`);
+      const status = page.locator(".reader-end").getByRole("status");
+      assert.match(await status.textContent(), /หยุดนับถอยหลังชั่วคราว.*[1-5] วินาที/);
+
+      if (interaction === "keyboard") {
+        assert.equal(await cancel.evaluate((control) => document.activeElement === control), true);
+        await page.keyboard.press("Enter");
+        const manualContinue = page.locator(".reader-end").getByRole("link", { name: "อ่านต่อ" });
+        await manualContinue.waitFor();
+        assert.equal(await manualContinue.evaluate((link) => document.activeElement === link), true);
+        assert.equal(page.url(), `${baseUrl}/read/ch001`);
+      } else {
+        assert.ok(await page.evaluate(() => window.getSelection().toString().length));
+        await page.evaluate(() => window.getSelection().removeAllRanges());
+        await status.filter({ hasText: /ไปตอนถัดไปอัตโนมัติใน [1-5] วินาที/ }).waitFor();
+        await page.waitForURL(`${baseUrl}/read/ch002`, { timeout: 7000 });
+        assert.equal((await storedState(page)).progress["deep-sea-embers"].chapterId, "ch002");
+      }
+    }, { seeded: false });
+  }
+});
+
 test("a failed chapter request keeps the current passage and can be retried", async () => {
   await withPage({ width: 320, height: 800 }, async (page) => {
     const next = `${horrorBook}/read/ch020`;
