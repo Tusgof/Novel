@@ -1038,7 +1038,7 @@ test("returning by keyboard to an earlier chapter keeps the passage and visible 
     await page.waitForFunction(() => document.activeElement?.id === "reader-heading");
     assert.equal(await page.evaluate(() => scrollY), 0);
     const saved = (await storedState(page)).positions["deep-sea-embers"].ch002.position;
-    await page.getByRole("link", { name: "ตอนก่อนหน้า", exact: true }).press("Enter");
+    await page.getByRole("link", { name: /^ตอนก่อนหน้า/ }).press("Enter");
     await page.waitForURL("**/read/ch002?previous=1");
     await page.waitForFunction(() => document.activeElement?.id === "reader-tools");
     const location = await page.evaluate(({ block, fraction }) => {
@@ -1069,7 +1069,7 @@ test("Previous opens a finished chapter at its beginning", async () => {
     await page.waitForURL(`${baseUrl}/read/ch003`);
     await page.waitForFunction(() => document.activeElement?.id === "reader-heading");
     assert.equal((await storedState(page)).positions["deep-sea-embers"].ch002.percent, 100);
-    await page.getByRole("link", { name: "ตอนก่อนหน้า", exact: true }).press("Enter");
+    await page.getByRole("link", { name: /^ตอนก่อนหน้า/ }).press("Enter");
     await page.waitForURL(`${baseUrl}/read/ch002?previous=1`);
     await page.waitForFunction(() => document.activeElement?.id === "reader-heading");
     assert.equal(await page.evaluate(() => scrollY), 0);
@@ -1106,9 +1106,12 @@ test("Next saves the new chapter immediately and Previous preserves it while rer
     await page.waitForFunction(() => parseInt(document.querySelector(".reader-progress-value").textContent, 10) > 0);
     const readingY = await page.evaluate(() => scrollY);
 
-    await page.getByRole("link", { name: "ตอนก่อนหน้า", exact: true }).press("Enter");
+    const previous = page.getByRole("link", { name: "ตอนก่อนหน้า · อ่านทวน", exact: true });
+    await previous.press("Enter");
     await page.waitForURL(`${baseUrl}/read/ch001?previous=1`);
-    await page.locator(".reader-review").waitFor();
+    const reviewNotice = page.locator(".reader-review");
+    await reviewNotice.waitFor();
+    assert.match(await reviewNotice.textContent(), /เก็บจุดอ่านต่อเดิมไว้.*บันทึกจุดอ่านที่นี่/);
     const reading = await saved();
     assert.ok(reading.chapterId === "ch002" && reading.percent > 0);
     await page.keyboard.press("PageDown");
@@ -1117,7 +1120,7 @@ test("Next saves the new chapter immediately and Previous preserves it while rer
     assert.deepEqual(await saved(), reading);
     await resume.press("Enter");
     await page.waitForFunction((y) => Math.abs(scrollY - y) <= 2, readingY);
-    await page.getByRole("link", { name: "ตอนก่อนหน้า", exact: true }).press("Enter");
+    await previous.press("Enter");
     await page.locator(".reader-review").waitFor();
     await page.locator(".reader-quick-next").press("Enter");
     await page.waitForURL(`${baseUrl}/read/ch002`);
@@ -1579,7 +1582,7 @@ test("browser Back restores a reread passage without moving the main resume poin
     await page.goto(`${baseUrl}/read/ch003`, { waitUntil: "networkidle" });
     await scroll(1800);
     await page.waitForFunction(() => parseInt(document.querySelector(".reader-progress-value").textContent, 10) > 0);
-    await page.getByRole("link", { name: "ตอนก่อนหน้า", exact: true }).tap();
+    await page.getByRole("link", { name: "ตอนก่อนหน้า · อ่านทวน", exact: true }).tap();
     await page.waitForURL(rereadUrl);
     await page.locator(".reader-review").waitFor();
     const resume = await storedProgress();

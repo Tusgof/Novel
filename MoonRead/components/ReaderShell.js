@@ -615,6 +615,8 @@ function ChapterView({ chapter, neighbors, chapters, blocks, book, changeChapter
   const resume = store.getProgress(slug);
   const resumeHref = review && chapters.some((item) => item.href === resume?.href) ? resume.href : null;
   const previousIntent = reviewMode === "review" ? "review" : "previous";
+  const previousReviews = review || (resume && resume.chapterId !== neighbors.previous?.id);
+  const previousLabel = previousReviews ? "ตอนก่อนหน้า · อ่านทวน" : "ตอนก่อนหน้า";
   const nextIntent = !review || (reviewMode === "previous" && nextHref === resumeHref) ? "next" : reviewMode;
   const marks = store.bookmarksFor(slug);
   const bookmarksById = new Map(marks.map((mark) => [mark.id, mark]));
@@ -660,7 +662,7 @@ function ChapterView({ chapter, neighbors, chapters, blocks, book, changeChapter
           <button className="text-button" type="button" onClick={keepReadingHere}>บันทึกจุดอ่านที่นี่</button>
         </div> : null}
         <nav className="reader-stepper" aria-label="เปลี่ยนตอนระหว่างอ่าน">
-          {neighbors.previous ? <Link prefetch={false} href={chapterDestination(neighbors.previous.href, previousIntent)} onNavigate={(e) => follow(e, neighbors.previous.href, previousIntent)}><ChevronLeft size={16} /> ตอนก่อนหน้า</Link> : <span />}
+          {neighbors.previous ? <Link prefetch={false} href={chapterDestination(neighbors.previous.href, previousIntent)} onNavigate={(e) => follow(e, neighbors.previous.href, previousIntent)}><ChevronLeft size={16} aria-hidden="true" /> {previousLabel}</Link> : <span />}
           {neighbors.next ? <Link prefetch={false} className="reader-quick-next" href={chapterDestination(nextHref, nextIntent)} onNavigate={(e) => follow(e, nextHref, nextIntent)}>ตอนถัดไป <ChevronRight size={16} /></Link> : <span />}
         </nav>
         {!tocOpen && navigationMessage ? <div className="reader-retry">{navigationMessage}</div> : null}
@@ -680,7 +682,7 @@ function ChapterView({ chapter, neighbors, chapters, blocks, book, changeChapter
           event.preventDefault();
           firstTool.focus({ preventScroll: true });
         }}>{chapter.title}</h1>
-        {review ? <p className="reader-review">โหมดอ่านทวน · ไม่เปลี่ยนตำแหน่งอ่านค้างไว้</p> : null}
+        {review ? <p className="reader-review">โหมดอ่านทวน · เก็บจุดอ่านต่อเดิมไว้ หากต้องการย้ายจุดอ่านต่อ ให้กด «บันทึกจุดอ่านที่นี่»</p> : null}
         <div className="reader-meta">
           <span><BookOpen size={14} /> {book?.title || "MoonRead"}</span>
           <span><Type size={14} /> ~{chapter.readingMinutes} นาที</span>
@@ -731,7 +733,7 @@ function ChapterView({ chapter, neighbors, chapters, blocks, book, changeChapter
 
       <nav className="reader-bottom-nav" aria-label="ไปยังตอนก่อนหน้าหรือถัดไป">
         {neighbors.previous ? (
-          <Link tabIndex={footerTabIndex} prefetch={false} href={chapterDestination(neighbors.previous.href, previousIntent)} onNavigate={(e) => follow(e, neighbors.previous.href, previousIntent)}><ChevronLeft size={20} /><span><small>{chapterLabel(neighbors.previous)}</small><strong>{neighbors.previous.title}</strong></span></Link>
+          <Link tabIndex={footerTabIndex} prefetch={false} href={chapterDestination(neighbors.previous.href, previousIntent)} onNavigate={(e) => follow(e, neighbors.previous.href, previousIntent)}><ChevronLeft size={20} aria-hidden="true" /><span><small>{chapterLabel(neighbors.previous)}{previousReviews ? " · อ่านทวน" : null}</small><strong>{neighbors.previous.title}</strong></span></Link>
         ) : <span className="nav-placeholder" />}
         {neighbors.next ? (
           <Link tabIndex={footerTabIndex} prefetch={false} className="next" href={chapterDestination(nextHref, nextIntent)} onNavigate={(e) => follow(e, nextHref, nextIntent)}><span><small>{chapterLabel(neighbors.next)}</small><strong>{neighbors.next.title}</strong></span><ChevronRight size={20} /></Link>
