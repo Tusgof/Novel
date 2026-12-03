@@ -197,7 +197,8 @@ function ChapterView({ chapter, neighbors, chapters, blocks, book, changeChapter
   const settings = store.getReader();
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [tocOpen, setTocOpen] = useState(false);
-  const [tocQuery, setTocQuery] = useState("");
+  const [chapterQuery, setChapterQuery] = useState("");
+  const [bookmarkQuery, setBookmarkQuery] = useState("");
   const [tocBookmarks, setTocBookmarks] = useState(false);
   const [progress, setProgress] = useState(0);
   const [countdown, setCountdown] = useState(null);
@@ -285,6 +286,21 @@ function ChapterView({ chapter, neighbors, chapters, blocks, book, changeChapter
   }, [chapter.href, chapters, changeChapter, slug]);
 
   useEffect(() => () => pendingNavigation.current?.abort(), []);
+
+  useEffect(() => {
+    function skipToReadingPosition(event) {
+      if (event.defaultPrevented || event.button !== 0 || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+      if (!event.target.closest?.('.skip-content[href="#main-content"]')) return;
+      const text = article.current;
+      const bar = topbar.current;
+      // At the start of a chapter, keep the native jump past the header.
+      if (!text || !bar || text.getBoundingClientRect().top >= bar.getBoundingClientRect().bottom) return;
+      event.preventDefault();
+      text.focus({ preventScroll: true });
+    }
+    document.addEventListener("click", skipToReadingPosition);
+    return () => document.removeEventListener("click", skipToReadingPosition);
+  }, []);
 
   useEffect(() => {
     // The sticky toolbar already offers chapter navigation. Keep the duplicate
@@ -603,7 +619,8 @@ function ChapterView({ chapter, neighbors, chapters, blocks, book, changeChapter
     flushPosition.current?.();
     tocScrollY.current = window.scrollY;
     if (atEnd) cancelCountdown();
-    setTocQuery("");
+    setChapterQuery("");
+    setBookmarkQuery("");
     setTocBookmarks(false);
     setTocOpen(true);
   }
@@ -637,6 +654,8 @@ function ChapterView({ chapter, neighbors, chapters, blocks, book, changeChapter
   const nextIntent = !review || (reviewMode === "previous" && nextHref === resumeHref) ? "next" : reviewMode;
   const marks = store.bookmarksFor(slug);
   const bookmarksById = new Map(marks.map((mark) => [mark.id, mark]));
+  const tocQuery = tocBookmarks ? bookmarkQuery : chapterQuery;
+  const setTocQuery = tocBookmarks ? setBookmarkQuery : setChapterQuery;
   const tocMatches = useMemo(() => filterChapters(withNumberGaps(chapters), tocQuery), [chapters, tocQuery]);
   const tocFiltered = tocBookmarks ? tocMatches.filter((item) => bookmarksById.has(item.id)) : tocMatches;
   const nextNumber = neighbors.next && chapterNumber(neighbors.next);
@@ -771,10 +790,9 @@ function ChapterView({ chapter, neighbors, chapters, blocks, book, changeChapter
               <button className="icon-button" type="button" onClick={() => setTocOpen(false)} aria-label="ปิดสารบัญ"><X size={20} /></button>
             </div>
             <div className="searchbox"><span className="ic"><Search size={17} /></span>
-              <input value={tocQuery} onChange={(e) => setTocQuery(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && !e.nativeEvent.isComposing && tocQuery.trim() && tocFiltered.length === 1 && tocFiltered[0].href) tocRef.current?.querySelector(".sheet-toc a[href]")?.click(); }} placeholder="กระโดดไปตอน…" aria-label="ค้นหาตอน" /></div>
+              <input value={tocQuery} onChange={(e) => setTocQuery(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && !e.nativeEvent.isComposing && tocQuery.trim() && tocFiltered.length === 1 && tocFiltered[0].href) tocRef.current?.querySelector(".sheet-toc a[href]")?.click(); }} placeholder={tocBookmarks ? "ค้นหาในที่คั่น…" : "กระโดดไปตอน…"} aria-label={tocBookmarks ? "ค้นหาที่คั่น" : "ค้นหาตอน"} /></div>
             {marks.length || tocBookmarks ? <button className="toc-bookmarks-toggle" type="button" aria-pressed={tocBookmarks} onClick={() => {
               setTocBookmarks((show) => !show);
-              setTocQuery("");
               const list = tocRef.current?.querySelector(".sheet-toc");
               if (list) list.scrollTop = 0;
             }}><Bookmark size={16} aria-hidden="true" /> ที่คั่นในเรื่องนี้ ({marks.length})</button> : null}
@@ -796,7 +814,7 @@ function ChapterView({ chapter, neighbors, chapters, blocks, book, changeChapter
                 }
                 const bookmarkReview = marked && !isCurrent && resume?.chapterId !== item.id;
                 const earlier = !isCurrent && opensEarlierChapter(item, resume);
-                const intent = bookmarkReview ? "review" : reviewMode || (earlier ? "previous" : "");
+                const intent = bookmarkReview ? "review" : earlier ? (reviewMode || "previous") : "";
                 return <Link key={item.id} ref={isCurrent ? activeChapter : null} aria-current={isCurrent ? "page" : undefined} prefetch={false} className={`ch-row${isCurrent ? " reading" : ""}`} href={chapterDestination(item.href, intent)} onNavigate={(e) => { if (isCurrent) setTocOpen(false); follow(e, item.href, intent); }}>
                   <span className="num">{String(chapterNumber(item)).padStart(3, "0")}</span>
                    <span className="ct"><strong>{item.title}</strong>{!isCurrent && intent ? <small>{rereadLabel}</small> : null}</span>

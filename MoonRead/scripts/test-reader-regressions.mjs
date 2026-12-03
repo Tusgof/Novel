@@ -501,6 +501,34 @@ test("Back after leaving via TOC restores the visible chapter, including a skip-
   }, { seeded: false });
 });
 
+test("the skip link focuses resumed text without moving the saved passage", async () => {
+  await withPage({ width: 1440, height: 900 }, async (page) => {
+    const chapter = "/books/ten-day-ultimatum/read/ch001";
+    const progress = () => storedState(page).then((state) => state.progress["ten-day-ultimatum"]);
+    await page.goto(baseUrl + chapter, { waitUntil: "networkidle" });
+    await page.evaluate(() => scrollTo({ top: 2200, behavior: "instant" }));
+    await page.waitForFunction(() => Number.parseInt(document.querySelector(".reader-progress-value").textContent, 10) > 0);
+    await page.goto(baseUrl, { waitUntil: "networkidle" });
+    const saved = await progress();
+    const resume = page.locator(`.rail .resume[href="${chapter}"]`);
+    await resume.press("Enter");
+    await page.waitForURL(baseUrl + chapter);
+    await waitForReadingAnchor(page, saved.position);
+    const y = await page.evaluate(() => scrollY);
+    await page.locator(".skip-content").press("Enter");
+    assert.equal(await activeIn(page, ".reader-article"), true);
+    await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    assert.equal(await page.evaluate(() => scrollY), y);
+    await page.goto(baseUrl, { waitUntil: "networkidle" });
+    const afterSkip = await progress();
+    assert.equal(afterSkip.chapterId, saved.chapterId);
+    assert.equal(afterSkip.percent, saved.percent);
+    await resume.press("Enter");
+    await page.waitForURL(baseUrl + chapter);
+    await waitForReadingAnchor(page, saved.position);
+  }, { seeded: false });
+});
+
 test("the focused TOC return row puts its bookmark and Discover next in keyboard order", async () => {
   await withPage({ width: 1440, height: 900 }, async (page) => {
     await page.goto(`${baseUrl}/read/ch002`, { waitUntil: "networkidle" });
@@ -1532,6 +1560,15 @@ test("reader contents can show and reopen saved passages without leaving the rea
     assert.ok(reading.percent > 0);
     const dialog = page.getByRole("dialog");
     const filter = dialog.getByRole("button", { name: "ที่คั่นในเรื่องนี้ (1)" });
+    const chapterSearch = dialog.getByRole("textbox", { name: "ค้นหาตอน", exact: true });
+    await chapterSearch.fill("กัปตันเรือผู้ไร้บ้าน");
+    await dialog.locator('.sheet-toc a[href="/read/ch002"]').waitFor();
+    await filter.tap();
+    await dialog.locator('.sheet-toc a[href="/read/ch001?review=1"]').waitFor();
+    await filter.tap();
+    assert.equal(await chapterSearch.inputValue(), "กัปตันเรือผู้ไร้บ้าน");
+    assert.equal(await dialog.locator(".sheet-toc a").count(), 1);
+    await dialog.locator('.sheet-toc a[href="/read/ch002"]').waitFor();
     await filter.tap();
     assert.equal(await filter.getAttribute("aria-pressed"), "true");
     assert.equal(await dialog.locator(".sheet-toc a").count(), 1);
@@ -1619,13 +1656,38 @@ test("browser Back restores a reread passage without moving the main resume poin
 
     await page.getByRole("button", { name: "เปิดสารบัญ", exact: true }).tap();
     const dialog = page.getByRole("dialog");
-    await dialog.getByRole("textbox", { name: "ค้นหาตอน" }).fill("004");
+    await dialog.getByRole("textbox", { name: "ค้นหาตอน" }).fill("001");
     await dialog.locator(".sheet-toc a").tap();
-    await page.waitForURL(`${baseUrl}/read/ch004?previous=1`);
+    await page.waitForURL(`${baseUrl}/read/ch001?previous=1`);
     await page.locator(".reader-review").waitFor();
     await page.goBack();
     await checkReturn();
   }, { seeded: false, hasTouch: true });
+});
+
+test("selecting an unread later chapter from the contents exits reread mode", async () => {
+  await withPage({ width: 1440, height: 900 }, async (page) => {
+    await page.goto(`${baseUrl}/read/ch002`, { waitUntil: "networkidle" });
+    await page.keyboard.press("PageDown");
+    await page.waitForFunction(() => Number.parseInt(document.querySelector(".reader-progress-value").textContent, 10) > 0);
+    await page.getByRole("link", { name: "ตอนก่อนหน้า · อ่านทวน", exact: true }).press("Enter");
+    await page.locator(".reader-review").waitFor();
+    await page.getByRole("button", { name: "เปิดสารบัญ" }).press("Enter");
+    const dialog = page.getByRole("dialog");
+    await dialog.getByRole("textbox", { name: "ค้นหาตอน" }).fill("003");
+    const result = dialog.locator('.sheet-toc a[href^="/read/ch003"]');
+    assert.equal(await result.getAttribute("href"), "/read/ch003");
+    assert.doesNotMatch(await result.textContent(), /อ่านทวน/);
+    await result.press("Enter");
+    await page.waitForURL(`${baseUrl}/read/ch003`);
+    await page.waitForFunction(() => document.activeElement?.id === "reader-heading");
+    assert.equal(await page.locator(".reader-review").count(), 0);
+    assert.equal((await storedState(page)).progress["deep-sea-embers"].chapterId, "ch002");
+    await page.keyboard.press("PageDown");
+    await page.waitForFunction(() => Number.parseInt(document.querySelector(".reader-progress-value").textContent, 10) > 0);
+    await page.goto(`${baseUrl}/history`, { waitUntil: "networkidle" });
+    assert.equal(await page.locator(".history-grid .resume").getAttribute("href"), "/read/ch003");
+  }, { seeded: false });
 });
 
 test("opening an earlier chapter from any contents preserves Continue reading", async () => {
