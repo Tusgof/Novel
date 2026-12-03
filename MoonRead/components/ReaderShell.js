@@ -227,6 +227,7 @@ function ChapterView({ chapter, neighbors, chapters, blocks, book, changeChapter
   const leaving = useRef(false);
   const reviewing = useRef("");
   const reviewEntryPosition = useRef(null);
+  const tocScrollY = useRef(null);
   const layoutAnchor = useRef(null);
   const settingsAnchor = useRef(null);
   const reviewExitAnchor = useRef(null);
@@ -243,6 +244,13 @@ function ChapterView({ chapter, neighbors, chapters, blocks, book, changeChapter
     const row = activeChapter.current;
     const list = row.closest(".sheet-toc");
     if (list) list.scrollTop = row.offsetTop - list.clientHeight / 2 + row.offsetHeight / 2;
+  }, [tocOpen]);
+
+  useLayoutEffect(() => {
+    if (tocOpen || tocScrollY.current === null) return;
+    const y = tocScrollY.current;
+    tocScrollY.current = null;
+    scrollToReadingPosition(y);
   }, [tocOpen]);
 
   const navigate = useCallback(async (href, { intent = reviewing.current } = {}) => {
@@ -434,7 +442,8 @@ function ChapterView({ chapter, neighbors, chapters, blocks, book, changeChapter
       pending = undefined;
     };
     const measure = (fromScroll = false) => {
-      if (!ready || leaving.current) return;
+      // The modal's scroll lock can reflow the article behind it.
+      if (!ready || leaving.current || tocScrollY.current !== null) return;
       const y = window.scrollY;
       const max = document.documentElement.scrollHeight - window.innerHeight;
       const end = max > 0 && max - y <= 8;
@@ -589,7 +598,15 @@ function ChapterView({ chapter, neighbors, chapters, blocks, book, changeChapter
     const { bookmarked, persisted } = store.toggleBookmark(slug, chapter, position);
     setBookmarkNotice({ text: !persisted ? "บันทึกการเปลี่ยนแปลงลงเบราว์เซอร์ไม่ได้" : bookmarked ? "คั่นตอนแล้ว" : "นำที่คั่นออกแล้ว" });
   }
-  function openToc(event) { dialogOpener.current = event.currentTarget; if (atEnd) cancelCountdown(); setTocQuery(""); setTocBookmarks(false); setTocOpen(true); }
+  function openToc(event) {
+    dialogOpener.current = event.currentTarget;
+    flushPosition.current?.();
+    tocScrollY.current = window.scrollY;
+    if (atEnd) cancelCountdown();
+    setTocQuery("");
+    setTocBookmarks(false);
+    setTocOpen(true);
+  }
   function openSettings(event) {
     dialogOpener.current = event.currentTarget;
     settingsAnchor.current = article.current && window.scrollY > 0 && !atEnd ? readingPosition(article.current, (topbar.current?.offsetHeight || 0) + 8) : null;

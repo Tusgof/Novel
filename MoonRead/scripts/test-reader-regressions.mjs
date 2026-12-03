@@ -164,6 +164,14 @@ function activeIn(page, selector) {
   }, selector);
 }
 
+function waitForReadingAnchor(page, { block, fraction }) {
+  return page.waitForFunction(({ block, fraction }) => {
+    const line = document.querySelector(".reader-topbar")?.offsetHeight + 8;
+    const paragraph = document.querySelector(".reader-article")?.children[block]?.getBoundingClientRect();
+    return paragraph && Math.abs(paragraph.top + paragraph.height * fraction - line) <= 2;
+  }, { block, fraction }, { timeout: 5000 });
+}
+
 test("saved library shows loading instead of an empty state before hydration", async () => {
   await withPage({ width: 390, height: 844 }, async (page) => {
     let release;
@@ -1096,15 +1104,7 @@ test("Next saves the new chapter immediately and Previous preserves it while rer
     await page.waitForURL(`${baseUrl}/read/ch002`);
     await page.locator(".reader-bookmark").waitFor();
     await page.keyboard.press("PageDown");
-    await page.evaluate(() => {
-      // Resume aligns text to the reading line, not inter-paragraph whitespace.
-      const line = document.querySelector(".reader-topbar").offsetHeight + 8;
-      const paragraph = [...document.querySelector(".reader-article").children].find((node) => node.getBoundingClientRect().bottom > line);
-      const gap = paragraph.getBoundingClientRect().top - line;
-      if (gap >= 0) scrollBy({ top: gap + 4, behavior: "instant" });
-    });
     await page.waitForFunction(() => parseInt(document.querySelector(".reader-progress-value").textContent, 10) > 0);
-    const readingY = await page.evaluate(() => scrollY);
 
     const previous = page.getByRole("link", { name: "ตอนก่อนหน้า · อ่านทวน", exact: true });
     await previous.press("Enter");
@@ -1119,12 +1119,13 @@ test("Next saves the new chapter immediately and Previous preserves it while rer
     await page.goto(`${baseUrl}/history`, { waitUntil: "networkidle" });
     assert.deepEqual(await saved(), reading);
     await resume.press("Enter");
-    await page.waitForFunction((y) => Math.abs(scrollY - y) <= 2, readingY);
+    await page.waitForURL(`${baseUrl}/read/ch002`);
+    await waitForReadingAnchor(page, reading.position);
     await previous.press("Enter");
     await page.locator(".reader-review").waitFor();
     await page.locator(".reader-quick-next").press("Enter");
     await page.waitForURL(`${baseUrl}/read/ch002`);
-    await page.waitForFunction((y) => Math.abs(scrollY - y) <= 2, readingY);
+    await waitForReadingAnchor(page, reading.position);
     assert.equal(await page.locator(".reader-review").count(), 0);
   }, { seeded: false });
 });
@@ -1525,8 +1526,10 @@ test("reader contents can show and reopen saved passages without leaving the rea
     await page.locator(".reader-kicker").filter({ hasText: "002" }).waitFor();
     await page.evaluate(() => scrollTo({ top: 1800, behavior: "instant" }));
     await page.waitForFunction(() => parseInt(document.querySelector(".reader-progress-value").textContent, 10) > 0);
-    const readingY = await page.evaluate(() => scrollY);
     await page.getByRole("button", { name: "เปิดสารบัญ" }).tap();
+    const reading = (await storedState(page)).progress["deep-sea-embers"];
+    assert.equal(reading.chapterId, "ch002");
+    assert.ok(reading.percent > 0);
     const dialog = page.getByRole("dialog");
     const filter = dialog.getByRole("button", { name: "ที่คั่นในเรื่องนี้ (1)" });
     await filter.tap();
@@ -1535,13 +1538,11 @@ test("reader contents can show and reopen saved passages without leaving the rea
     await dialog.locator(".sheet-toc a").tap();
     await page.waitForURL(`${baseUrl}/read/ch001?review=1`);
     await page.locator(".reader-review").waitFor();
-    await page.waitForFunction(({ block, fraction }) => {
-      const p = document.querySelector(".reader-article").children[block].getBoundingClientRect();
-      return Math.abs(p.top + p.height * fraction - document.querySelector(".reader-topbar").offsetHeight - 8) <= 2;
-    }, marked);
+    await waitForReadingAnchor(page, marked);
+    assert.deepEqual((await storedState(page)).progress["deep-sea-embers"], reading);
     await page.locator(".review-toolbar-link").tap();
     await page.waitForURL(`${baseUrl}/read/ch002`);
-    await page.waitForFunction((y) => Math.abs(scrollY - y) <= 2, readingY);
+    await waitForReadingAnchor(page, reading.position);
   }, { seeded: false, hasTouch: true });
 });
 
@@ -1590,12 +1591,16 @@ test("browser Back restores a reread passage without moving the main resume poin
     assert.ok(resume.percent > 0);
     await scroll(1400);
     await page.waitForFunction(() => parseInt(document.querySelector(".reader-progress-value").textContent, 10) > 0);
-    const progress = await page.locator(".reader-progress-value").textContent();
+    const anchor = await page.locator(".reader-article").evaluate((article) => {
+      const line = document.querySelector(".reader-topbar").offsetHeight + 8;
+      const block = [...article.children].findIndex((p) => p.getBoundingClientRect().bottom > line);
+      const paragraph = article.children[block].getBoundingClientRect();
+      return { block, fraction: Math.max(0, line - paragraph.top) / paragraph.height };
+    });
     const checkReturn = async () => {
       await page.waitForURL(rereadUrl);
       await page.locator(".reader-review").waitFor();
-      await page.waitForFunction((percent) => document.querySelector(".reader-progress-value")?.textContent === percent, progress, { timeout: 5000 });
-      assert.ok(Math.abs(await page.evaluate(() => scrollY) - 1400) <= 2);
+      await waitForReadingAnchor(page, anchor);
       assert.deepEqual(await storedProgress(), resume);
     };
 
@@ -1647,7 +1652,12 @@ test("opening an earlier chapter from any contents preserves Continue reading", 
       for (const source of ["reader", "/book#book-contents", "/chapters"]) {
         let row;
         if (source === "reader") {
+          // Emulate the classic scrollbar gutter that reflows the prose on CI.
+          const width = () => page.locator(".reader-article").evaluate((article) => article.clientWidth);
+          const before = await width();
+          await page.addStyleTag({ content: "html:has(.reader-toc) body { padding-inline-end: 15px !important; }" });
           await activate(page.getByRole("button", { name: "เปิดสารบัญ" }));
+          if (hasTouch) assert.ok(await width() < before, "the fixture must reflow prose while the TOC is open");
           row = page.getByRole("dialog").locator('.sheet-toc a[href^="/read/ch002"]');
         } else {
           await page.goto(baseUrl + source, { waitUntil: "networkidle" });
