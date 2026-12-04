@@ -28,9 +28,13 @@ failure.
   in `07_Reports/investing_english_skill_labels_thai_20261204.md`. The series'
   rank/level notation (`SSS`, `SUPREME`, `Unique`, `Lv.`, `x10`) is retained.
   A spacing-only follow-up `f45eef387978ddd6a4c9337709139e0a05c43e19` restored
-  clause spaces around the Thai terms; it changed no words. The repaired
-  chapter 088 was rechecked live at `2026-12-04T12:15:24Z`. A green gate is not
-  proof of full semantic fidelity.
+  clause spaces around the Thai terms; it changed no words. A third pass
+  `7b837cbfabd8852c88b5bf673a23161dce6a61ac` added 32 approved glossary terms
+  and re-ran the affected chapters through Lean (Haiku literal + DeepSeek
+  refinement); ch087 needed a one-word typo repair and three extra terms, and
+  ch089 UI labels were normalized. This is the revision now deployed. The
+  final pipeline-refined chapter 087 was rechecked live at
+  `2026-12-04T13:51:09Z`. A green gate is not proof of full semantic fidelity.
 
 Only these 27 first-publication IDs are recorded here. No new reader incident
 is asserted. The ledger append does not change the reader.
