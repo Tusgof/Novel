@@ -23,8 +23,10 @@ failure.
 - Spot checks against source covered Investing ch076/ch085/ch095 (no CJK,
   no truncation, tails match) and Gacha ch076/ch082 (no CJK; the ch076 and
   ch082 refinement repairs left preserved pre-repair evidence).
-- Residual observation, not asserted as a defect: some Investing status/skill
-  labels remain English (`Ironclad Body`, `Adrenaline Burst`, `Unique`, `ICU`).
+- Follow-up repair `5bbb323147cb27c5de818e625af968f7fbd1ad16` translated the
+  English skill/status labels in Investing ch076–ch095 to Thai; the mapping is
+  in `07_Reports/investing_english_skill_labels_thai_20261204.md`. The series'
+  rank/level notation (`SSS`, `SUPREME`, `Unique`, `Lv.`, `x10`) is retained.
   A green gate is not proof of full semantic fidelity.
 
 Only these 27 first-publication IDs are recorded here. No new reader incident
