@@ -1,7 +1,7 @@
 {
-  "generatedAt": "2026-11-25T18:15:39.494Z",
+  "generatedAt": "2026-12-04T10:43:09.175Z",
   "sourceRoot": "../A Gacha Addicts Fusionpunk Life/05_Output",
-  "targetRange": "ch001-ch075",
+  "targetRange": "ch001-ch082",
   "novel": {
     "slug": "a-gacha-addicts-fusionpunk-life",
     "title": "A Gacha Addict's Fusionpunk Life",
@@ -28,8 +28,8 @@
     }
   },
   "summary": {
-    "total": 75,
-    "available": 75,
+    "total": 82,
+    "available": 82,
     "missing": 0,
     "rejected": 0,
     "skipped": 0
@@ -932,6 +932,90 @@
       "generatedPath": "content/generated/books/a-gacha-addicts-fusionpunk-life/chapters/ch075.md",
       "href": "/books/a-gacha-addicts-fusionpunk-life/read/ch075",
       "charCount": 10266,
+      "readingMinutes": 3,
+      "translator": "[Code]"
+    },
+    {
+      "id": "ch076",
+      "number": 76,
+      "title": "บทที่ 76: ความเบาอันเกินทนของการย้อนกลับ (5)",
+      "status": "available",
+      "sourcePath": "ch076/ch076.md",
+      "generatedPath": "content/generated/books/a-gacha-addicts-fusionpunk-life/chapters/ch076.md",
+      "href": "/books/a-gacha-addicts-fusionpunk-life/read/ch076",
+      "charCount": 11682,
+      "readingMinutes": 3,
+      "translator": "[Code]"
+    },
+    {
+      "id": "ch077",
+      "number": 77,
+      "title": "บทที่ 77: ผู้ลี้ภัย, ดอกไม้",
+      "status": "available",
+      "sourcePath": "ch077/ch077.md",
+      "generatedPath": "content/generated/books/a-gacha-addicts-fusionpunk-life/chapters/ch077.md",
+      "href": "/books/a-gacha-addicts-fusionpunk-life/read/ch077",
+      "charCount": 9204,
+      "readingMinutes": 3,
+      "translator": "[Code]"
+    },
+    {
+      "id": "ch078",
+      "number": 78,
+      "title": "บทที่ 78: ผู้ลี้ภัย, ดอกไม้ (2)",
+      "status": "available",
+      "sourcePath": "ch078/ch078.md",
+      "generatedPath": "content/generated/books/a-gacha-addicts-fusionpunk-life/chapters/ch078.md",
+      "href": "/books/a-gacha-addicts-fusionpunk-life/read/ch078",
+      "charCount": 8286,
+      "readingMinutes": 2,
+      "translator": "[Code]"
+    },
+    {
+      "id": "ch079",
+      "number": 79,
+      "title": "บทที่ 79: ราวกับวันนี้เป็นวันสุดท้าย",
+      "status": "available",
+      "sourcePath": "ch079/ch079.md",
+      "generatedPath": "content/generated/books/a-gacha-addicts-fusionpunk-life/chapters/ch079.md",
+      "href": "/books/a-gacha-addicts-fusionpunk-life/read/ch079",
+      "charCount": 8722,
+      "readingMinutes": 2,
+      "translator": "[Code]"
+    },
+    {
+      "id": "ch080",
+      "number": 80,
+      "title": "บทที่ 80: ราวกับวันนี้เป็นวันสุดท้าย (2)",
+      "status": "available",
+      "sourcePath": "ch080/ch080.md",
+      "generatedPath": "content/generated/books/a-gacha-addicts-fusionpunk-life/chapters/ch080.md",
+      "href": "/books/a-gacha-addicts-fusionpunk-life/read/ch080",
+      "charCount": 9593,
+      "readingMinutes": 3,
+      "translator": "[Code]"
+    },
+    {
+      "id": "ch081",
+      "number": 81,
+      "title": "บทที่ 81: รอบที่สี่ไม่เหมือนเดิม",
+      "status": "available",
+      "sourcePath": "ch081/ch081.md",
+      "generatedPath": "content/generated/books/a-gacha-addicts-fusionpunk-life/chapters/ch081.md",
+      "href": "/books/a-gacha-addicts-fusionpunk-life/read/ch081",
+      "charCount": 11537,
+      "readingMinutes": 3,
+      "translator": "[Code]"
+    },
+    {
+      "id": "ch082",
+      "number": 82,
+      "title": "บทที่ 82: รอบที่สี่ไม่เหมือนเดิม (2)",
+      "status": "available",
+      "sourcePath": "ch082/ch082.md",
+      "generatedPath": "content/generated/books/a-gacha-addicts-fusionpunk-life/chapters/ch082.md",
+      "href": "/books/a-gacha-addicts-fusionpunk-life/read/ch082",
+      "charCount": 9676,
       "readingMinutes": 3,
       "translator": "[Code]"
     }

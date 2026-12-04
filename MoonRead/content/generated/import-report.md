@@ -1,11 +1,11 @@
 # Reader Import Report
 
-Generated at: 2026-11-26T09:58:54.636Z
+Generated at: 2026-12-04T10:43:09.178Z
 
 ## Summary
 
 - books: 8
-- available chapters: 277
+- available chapters: 304
 - missing chapters: 0
 - rejected chapters: 0
 
@@ -50,7 +50,7 @@ Generated at: 2026-11-26T09:58:54.636Z
 - available: 40
 - missing: 0
 - rejected: 0
-- processing: generated and validated
+- processing: retained historical snapshot, not revalidated
 
 ### Rejected
 
@@ -114,8 +114,8 @@ Generated at: 2026-11-26T09:58:54.636Z
 ## Investing in My Crippled Wife: Every Return Makes Me Stronger
 
 - source root: ../Investing in My Crippled Wife/05_Output
-- target range: ch001-ch075
-- available: 75
+- target range: ch001-ch095
+- available: 95
 - missing: 0
 - rejected: 0
 - processing: retained historical snapshot, not revalidated
@@ -131,11 +131,11 @@ Generated at: 2026-11-26T09:58:54.636Z
 ## A Gacha Addict's Fusionpunk Life
 
 - source root: ../A Gacha Addicts Fusionpunk Life/05_Output
-- target range: ch001-ch075
-- available: 75
+- target range: ch001-ch082
+- available: 82
 - missing: 0
 - rejected: 0
-- processing: retained historical snapshot, not revalidated
+- processing: generated and validated
 
 ### Rejected
 

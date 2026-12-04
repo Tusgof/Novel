@@ -34,6 +34,7 @@ from novel_pipeline.pipeline import (
 )
 from novel_pipeline.prompts import PromptStore
 from novel_pipeline.providers.base import ProviderExecutionError, ProviderOutputError, ProviderRunner, ensure_provider_response
+from novel_pipeline.stages.format import _split_long_paragraphs
 from novel_pipeline.stages.qa import run_qa_stage
 from novel_pipeline.stages.refine import run_refine_stage
 from novel_pipeline.stages.translate import run_literal_translation_stage
@@ -73,6 +74,46 @@ def _repair_refined_source_annotations(
             "tdu_repairs": tdu_repairs,
         },
     )
+
+
+def _split_lean_long_paragraphs(text: str, max_len: int = 700) -> str:
+    """Split over-dense Lean paragraphs at existing line boundaries.
+
+    The refiner owns paragraph breaks, but a single-paragraph source can leave
+    one block over the novel's density gate. A newline inside that block is a
+    safe boundary: it changes spacing only, never words or their order.
+    """
+    output: list[str] = []
+    for paragraph in text.split("\n\n"):
+        if len(paragraph) <= max_len:
+            output.append(paragraph)
+            continue
+        chunks: list[str] = []
+        current: list[str] = []
+        current_len = 0
+        for line in paragraph.split("\n"):
+            if len(line) > max_len:
+                if current:
+                    chunks.append("\n".join(current))
+                    current = []
+                    current_len = 0
+                chunks.extend(
+                    part
+                    for part in _split_long_paragraphs(line, max_len=max_len).split("\n\n")
+                    if part
+                )
+                continue
+            if current and current_len + 1 + len(line) > max_len:
+                chunks.append("\n".join(current))
+                current = [line]
+                current_len = len(line)
+            else:
+                current_len += (1 if current else 0) + len(line)
+                current.append(line)
+        if current:
+            chunks.append("\n".join(current))
+        output.extend(chunks)
+    return "\n\n".join(output)
 
 
 _TDU_REPAIR_RULES: tuple[tuple[str, str], ...] = (
@@ -908,8 +949,12 @@ def run_chapter(
         _context(run_id=run_id, chapter_id=chapter_id, stage="formatting", block_id=chapter_block.block_id)
         # Formatting does not infer speakers or rewrite story content.
         formatted = re.sub(r"\n{3,}", "\n\n", refined.refined_text.replace("\r\n", "\n")).strip()
+        formatted = _split_lean_long_paragraphs(formatted, max_len=700)
         formatter_provider = "local"
-        formatter_meta = {"policy": "preserve_content_and_markdown_normalize_spacing"}
+        formatter_meta = {
+            "policy": "preserve_content_and_markdown_normalize_spacing_split_dense_paragraphs",
+            "max_paragraph_chars": 700,
+        }
         atomic_write_json(
             formatted_checkpoint,
             {

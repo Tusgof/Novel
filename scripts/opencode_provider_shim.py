@@ -119,13 +119,18 @@ def main(argv: list[str] | None = None) -> int:
                 "agents": {"novel-stage": AGENT},
             }
             (directory / "opencode.json").write_text(json.dumps(config), encoding="utf-8")
+            # The nested CLI resolves its Location from PWD, not only cwd; keep it
+            # isolated from the parent session or it borrows the repo location.
+            child_env = dict(os.environ)
+            child_env["PWD"] = str(directory)
+            child_env.pop("OPENCODE_SESSION_ID", None)
             command = [
                 executable, "--standalone", "run", "--format", "json",
                 "--agent", "novel-stage", "--model", args.model,
                 "--title", "Novel pipeline stage",
             ]
             code, stdout, stderr = _run_provider_process(
-                command=command, cwd=directory, env=os.environ,
+                command=command, cwd=directory, env=child_env,
                 stdin_input=prompt, timeout=args.timeout,
             )
             if code:
