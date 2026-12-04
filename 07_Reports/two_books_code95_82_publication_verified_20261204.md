@@ -27,7 +27,10 @@ failure.
   English skill/status labels in Investing ch076–ch095 to Thai; the mapping is
   in `07_Reports/investing_english_skill_labels_thai_20261204.md`. The series'
   rank/level notation (`SSS`, `SUPREME`, `Unique`, `Lv.`, `x10`) is retained.
-  A green gate is not proof of full semantic fidelity.
+  A spacing-only follow-up `f45eef387978ddd6a4c9337709139e0a05c43e19` restored
+  clause spaces around the Thai terms; it changed no words. The repaired
+  chapter 088 was rechecked live at `2026-12-04T12:15:24Z`. A green gate is not
+  proof of full semantic fidelity.
 
 Only these 27 first-publication IDs are recorded here. No new reader incident
 is asserted. The ledger append does not change the reader.
