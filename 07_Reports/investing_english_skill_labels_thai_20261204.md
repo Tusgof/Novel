@@ -34,6 +34,10 @@ pre-repair copies are in the local ignored
 | Peak Overload | โอเวอร์โหลดขั้นสูงสุด | 2 |
 | Sunless Relinquary | แดนสละไร้ตะวัน | 1 |
 | Ironclad Gorg | กอร์กเหล็กกล้า | 1 |
+| Winter's Barrier | กำแพงเหมันต์ | 1 |
+| Glacial Sweep | กวาดธารน้ำแข็ง | 1 |
+| Ring Of Boundless Void | แหวนแห่งความว่างเปล่าไร้ขอบเขต | 1 |
+| Foundation Stage | ขั้นรากฐาน | 1 |
 | ICU | ไอซียู | 1 |
 | Ryan | ไรอัน | 3 |
 
@@ -47,14 +51,28 @@ Established Thai from earlier chapters was reused: `กายาเกราะ�
 rank/level/quantity notation. Chapters 1–75 already use the same convention
 (`SSS`, `SUPREME`, `Lv.`, `x2`, `PA`, `DCE`). No rank or count was changed.
 
+## Final pipeline pass
+
+The first pass was a deterministic term replacement. At the owner's request,
+32 approved glossary entries were then added and the affected chapters were
+re-run through Lean (`literal_translation` Haiku + `refinement` DeepSeek):
+
+- ch076–ch078 and ch088–ch090 were re-translated and passed QA and Sentinel.
+- ch087 was initially quarantined on a typo (`หมดติ` for `หมดสติ`). A
+  source-backed one-word fix was applied to the refined checkpoint, three
+  remaining skill/rank names were added to the glossary, and ch087 passed on
+  the following pipeline runs.
+- ch089's remaining UI labels (`Moderate High`, `[YES / NO]`) were normalized
+  to Thai after its run.
+
+Pre-pipeline copies: `04_Work/investing_reterm_pre_pipeline_20261204/`.
+
 ## Checks
 
 - All 20 files: no CJK; only the retained rank/level tokens remain in Latin.
-- Maximum paragraph length 689 characters (limit 700); chapter H1 titles
+- Maximum paragraph length 693 characters (limit 700); chapter H1 titles
   unchanged and equal to their approved title sidecars.
-- The repair was a deterministic term replacement; it did not remove, add or
-  reorder sentences. Sentinel and the scoped MoonRead publish gate are rerun
-  after this repair.
-- Prevention note: if translation resumes at ch096+, the next run should add
-  these terms to the approved glossary so the literal pass applies them before
-  refinement.
+- Sentinel and the scoped MoonRead publish gate are rerun after the final
+  pipeline pass.
+- Prevention: the 32 terms are now approved glossary entries, so ch096+ will
+  apply them in the literal pass before refinement.
