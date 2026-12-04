@@ -1,0 +1,31 @@
+# MoonRead Code chapters 76–95 and 76–82: verified publication
+
+**Measured:** the release added 27 `[Code]` chapters to
+[MoonRead](https://novel-pink-nu.vercel.app): 20 for *Investing in My
+Crippled Wife* (ch076–ch095) and 7 for *A Gacha Addict's Fusionpunk Life*
+(ch076–ch082). The two tables of contents now report 95 and 82 entries.
+Gacha ch083+ is not published because the free English source ends at ch082;
+13 of the requested 20 Gacha chapters are source-blocked, not a quality
+failure.
+
+- Commit `45b9d54c8030fcadc4b9369ea09ae8ed309a5b65` passed the exact-main
+  `tests` workflow ([run 47319013089](https://github.com/Tusgof/Novel/actions/runs/47319013089)),
+  including scoped generation, reader build and persisted-state regressions.
+- The Vercel Production deployment for that commit reported `success`
+  (`https://vercel.com/tusgofs-projects/novel/HuHXL57PjGPZ1Q8xR9tDStcC9UF`).
+- Scoped `publish:verify` ran twice (one book per run to keep the retained
+  snapshot valid): 297 then 304 available chapters, 0 missing, 0 rejected;
+  Sentinel 0 blocker / 0 major / 0 minor / 0 info; ESLint, Next build and the
+  Playwright smoke test passed on the rebased reader code.
+- Public checks at `2026-12-04T10:51:42Z` confirmed the Thai book title
+  “ลงทุนกับภรรยาพิการของผม: ทุกผลตอบแทนทำให้ผมแข็งแกร่งขึ้น”, the 95/82 TOC
+  counts, and readable live chapter pages for Investing ch095 and Gacha ch082.
+- Spot checks against source covered Investing ch076/ch085/ch095 (no CJK,
+  no truncation, tails match) and Gacha ch076/ch082 (no CJK; the ch076 and
+  ch082 refinement repairs left preserved pre-repair evidence).
+- Residual observation, not asserted as a defect: some Investing status/skill
+  labels remain English (`Ironclad Body`, `Adrenaline Burst`, `Unique`, `ICU`).
+  A green gate is not proof of full semantic fidelity.
+
+Only these 27 first-publication IDs are recorded here. No new reader incident
+is asserted. The ledger append does not change the reader.

@@ -142,6 +142,26 @@
       "revision": "7b2f74cf6cfd2829c677d44270d15af00ea97744",
       "live_url": "https://novel-pink-nu.vercel.app/books/investing-in-my-crippled-wife",
       "evidence": "07_Reports/two_books_code75_publication_verified_20261125.md"
+    },
+    {
+      "id": "investing-code-76-95-20261204",
+      "kind": "verified-publication",
+      "novel": "investing-in-my-crippled-wife",
+      "chapters": ["ch076-ch095"],
+      "verified_at": "2026-12-04T10:51:42.000Z",
+      "revision": "45b9d54c8030fcadc4b9369ea09ae8ed309a5b65",
+      "live_url": "https://novel-pink-nu.vercel.app/books/investing-in-my-crippled-wife/read/ch095",
+      "evidence": "07_Reports/two_books_code95_82_publication_verified_20261204.md"
+    },
+    {
+      "id": "gacha-code-76-82-20261204",
+      "kind": "verified-publication",
+      "novel": "a-gacha-addicts-fusionpunk-life",
+      "chapters": ["ch076-ch082"],
+      "verified_at": "2026-12-04T10:51:42.000Z",
+      "revision": "45b9d54c8030fcadc4b9369ea09ae8ed309a5b65",
+      "live_url": "https://novel-pink-nu.vercel.app/books/a-gacha-addicts-fusionpunk-life/read/ch082",
+      "evidence": "07_Reports/two_books_code95_82_publication_verified_20261204.md"
     }
   ],
   "incidents": [
