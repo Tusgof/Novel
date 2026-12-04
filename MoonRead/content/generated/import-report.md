@@ -1,6 +1,6 @@
 # Reader Import Report
 
-Generated at: 2026-12-04T10:43:09.178Z
+Generated at: 2026-12-04T12:02:51.378Z
 
 ## Summary
 
@@ -118,7 +118,7 @@ Generated at: 2026-12-04T10:43:09.178Z
 - available: 95
 - missing: 0
 - rejected: 0
-- processing: retained historical snapshot, not revalidated
+- processing: generated and validated
 
 ### Rejected
 
@@ -135,7 +135,7 @@ Generated at: 2026-12-04T10:43:09.178Z
 - available: 82
 - missing: 0
 - rejected: 0
-- processing: generated and validated
+- processing: retained historical snapshot, not revalidated
 
 ### Rejected
 
