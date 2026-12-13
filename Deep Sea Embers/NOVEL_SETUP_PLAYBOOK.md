@@ -76,13 +76,12 @@ If any of these fail, stop and decide whether:
 
 ## Step 3: Scaffold The Project
 
-Run from the current working pipeline workspace:
+Run from the repository root (replace the placeholders first):
 
 ```powershell
-cd "D:\Fogust\Workspace\Novel\Deep Sea Embers"
 $env:PYTHONIOENCODING='utf-8'
-novel-pipeline --config ".system/config.yaml" init-novel `
-  --project-root "D:\Fogust\Workspace\Novel\<New Project Folder>" `
+novel-pipeline --config "Deep Sea Embers/.system/config.yaml" init-novel `
+  --project-root "<New Project Folder>" `
   --title "<Primary Title>" `
   --source-url "<TOC URL>" `
   --novel-id "<novel-id>" `
@@ -125,7 +124,7 @@ Required checks:
 Run:
 
 ```powershell
-python -c "from novel_pipeline.config import load_app_config; cfg = load_app_config(r'D:\Fogust\Workspace\Novel\<New Project Folder>\.system\config.yaml'); print(cfg.novel_id); print(cfg.workspace.root)"
+python -c "from novel_pipeline.config import load_app_config; cfg = load_app_config('<New Project Folder>/.system/config.yaml'); print(cfg.novel_id); print(cfg.workspace.root)"
 ```
 
 The config must load without code edits.
@@ -135,7 +134,7 @@ The config must load without code edits.
 Use the new config path:
 
 ```powershell
-novel-pipeline --config "D:\Fogust\Workspace\Novel\<New Project Folder>\.system\config.yaml" fetch --adapter "<adapter>"
+novel-pipeline --config "<New Project Folder>/.system/config.yaml" fetch --adapter "<adapter>"
 ```
 
 Expected:
@@ -151,7 +150,7 @@ If this fails, stop and move to the fetch adapter playbook.
 Pick one chapter and run:
 
 ```powershell
-novel-pipeline --config "D:\Fogust\Workspace\Novel\<New Project Folder>\.system\config.yaml" fetch --adapter "<adapter>" --chapter-id ch001
+novel-pipeline --config "<New Project Folder>/.system/config.yaml" fetch --adapter "<adapter>" --chapter-id ch001
 ```
 
 Then inspect:

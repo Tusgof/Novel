@@ -6,8 +6,8 @@ Use this checklist when you need to prove that the project can recover canonical
 
 This checklist is for:
 
-- `PROJECT_BRAIN.md`
-- `IMPLEMENT_PLAN.md`
+- `AGENTS.md`
+- `ARCHITECTURE.md`
 
 It is not for:
 
@@ -63,16 +63,16 @@ novel-pipeline --config "$NOVEL_CONFIG" status --run-id "${RUN_ID:?Set the affec
 
 ### B. Restore canonical docs only
 
-Restore one file:
+With explicit approval and after protecting local edits, restore one file:
 
 ```powershell
-git restore --source=HEAD --worktree -- PROJECT_BRAIN.md
+git restore --source=HEAD --worktree -- AGENTS.md
 ```
 
 Restore all canonical docs:
 
 ```powershell
-git restore --source=HEAD --worktree -- PROJECT_BRAIN.md IMPLEMENT_PLAN.md
+git restore --source=HEAD --worktree -- AGENTS.md ARCHITECTURE.md
 ```
 
 Do not restore runtime directories from git.
@@ -111,9 +111,10 @@ Do not reconstruct from memory alone.
 If the restored/rebuilt docs are now the correct source of truth:
 
 ```powershell
-git add PROJECT_BRAIN.md IMPLEMENT_PLAN.md
+python scripts/verify.py
+git add AGENTS.md ARCHITECTURE.md
 git commit -m "Restore canonical project docs"
-git push origin main
+# Open a PR for owner approval.
 ```
 
 ## Stop Conditions

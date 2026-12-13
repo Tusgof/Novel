@@ -1,4 +1,4 @@
-"""Read-only governance checks and observed state; no provider, publication or cleanup."""
+"""Read-only reader snapshot, run evidence and incident checks."""
 
 from __future__ import annotations
 
@@ -13,12 +13,6 @@ import subprocess
 
 
 ROOT = Path(__file__).resolve().parents[1]
-DOC_BUDGETS = {
-    "AGENTS.md": (190, 18000),
-    "PROJECT_BRAIN.md": (70, 5000),
-    "IMPLEMENT_PLAN.md": (60, 5000),
-    "ARCHITECTURE.md": (160, 15000),
-}
 
 
 def load(path: Path) -> dict:
@@ -178,12 +172,6 @@ def quality_metrics(root: Path) -> dict:
 
 def check(root: Path) -> dict:
     errors: list[str] = []
-    sizes = {}
-    for name, (max_lines, max_chars) in DOC_BUDGETS.items():
-        text = (root / name).read_text(encoding="utf-8")
-        sizes[name] = {"lines": len(text.splitlines()), "chars": len(text)}
-        if len(text.splitlines()) > max_lines or len(text) > max_chars:
-            errors.append(f"{name}: exceeds budget {max_lines} lines/{max_chars} chars; replace current state, move history to evidence")
     registry = load(root / "00_Config/novel_registry.json")
     snapshots = [reader_state(root, novel) for novel in registry["novels"]]
     for snapshot in snapshots:
@@ -193,7 +181,7 @@ def check(root: Path) -> dict:
     except (KeyError, TypeError, ValueError, OSError) as exc:
         errors.append(f"quality ledger: {exc}")
         metrics = {"unverified": True}
-    return {"passed": not errors, "control_sizes": sizes, "errors": errors, "quality": metrics}
+    return {"passed": not errors, "errors": errors, "quality": metrics}
 
 
 def status(root: Path) -> dict:

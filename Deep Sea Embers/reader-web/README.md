@@ -2,20 +2,13 @@
 
 MoonRead is no longer owned by the `Deep Sea Embers` novel folder.
 
-Canonical app path:
+From the repository root, verify the [MoonRead](../../MoonRead/README.md) snapshot:
 
 ```powershell
-D:\Fogust\Workspace\Novel\MoonRead
-```
-
-Use:
-
-```powershell
-cd "D:\Fogust\Workspace\Novel\MoonRead"
-npm.cmd run generate:chapters
+cd MoonRead
 npm.cmd run lint
 npm.cmd run build
-npm.cmd run smoke
+npm.cmd run test:reader
 ```
 
 This folder remains only as a compatibility stub for older references.

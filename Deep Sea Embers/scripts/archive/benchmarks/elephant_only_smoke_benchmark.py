@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Dict, Any, List, Optional
 
 # Configuration
-QWEN_EXECUTABLE = r"C:\Users\ASUS\AppData\Roaming\npm\qwen.cmd"
+QWEN_EXECUTABLE = "qwen.cmd" if sys.platform == "win32" else "qwen"
 MODEL_ID = "elephant"
 SMOKE_TIMEOUT = 45  # seconds
 TASK_TIMEOUT = 120  # seconds per task

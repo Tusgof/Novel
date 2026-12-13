@@ -90,7 +90,7 @@ class RefinementBenchmarkFix:
         spec.model_flag = "-m"
         spec.model_position = "before_prompt"
         # Ensure executable is correct
-        spec.executable = ["C:\\Users\\ASUS\\AppData\\Roaming\\npm\\codex.cmd", "exec"]
+        spec.executable = ["codex.cmd", "exec"]
         # Add extra args for codex exec
         spec.extra_args = ["--skip-git-repo-check", "--cd", str(project_root)]
         # Reduce timeout for benchmark to avoid hanging
@@ -767,7 +767,7 @@ Only output the JSON object, no other text."""
             for key, reason in gpt_failure_details.items():
                 lines.append(f"- `{key}`: {reason}")
             lines.append("")
-            lines.append("The patched Codex spec used executable `C:\\Users\\ASUS\\AppData\\Roaming\\npm\\codex.cmd exec`, but the provider runner still constructed a command with `codex` only. This is a provider‑runner bug beyond the scope of this benchmark fix.")
+            lines.append("The patched Codex spec used executable `codex.cmd exec`, but the provider runner still constructed a command with `codex` only. This is a provider‑runner bug beyond the scope of this benchmark fix.")
         else:
             lines.append("✅ GPT candidates succeeded.")
         lines.append("")

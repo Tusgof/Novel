@@ -20,8 +20,8 @@ Open [`references/features/README.md`](references/features/README.md). It lists 
 
 ## Stop and report instead of continuing
 
-A manual prompt, a QA hard-fail, a provider failure, a Sentinel blocker or major finding, or scope drift. Never force-accept QA or Sentinel results (see `NOVEL_OPERATOR_GUIDE.md`).
+Stop the run on manual prompts, exhausted routes, missing source scope or scope drift. Quarantine chapter-local failures (including QA hard-fail or Sentinel blocker/major), preserve evidence and continue healthy chapters only within scope. Never force-accept QA or Sentinel results (see `NOVEL_OPERATOR_GUIDE.md`).
 
 ## Maintaining this skill
 
-When a command, flag, path, or gotcha changes, update the matching feature file in the same change. The Yuehua `doctor` (bundled in the installed `yuehua-mode` skill as `scripts/yuehua.py`) fails the map when it names a path that no longer exists.
+When a command, flag, path, or gotcha changes, update the matching feature file in the same change.

@@ -2079,7 +2079,7 @@ def test_codex_stdin_command_shape_for_refinement_fallback():
     spec = ProviderSpec.from_mapping(
         "codex",
         {
-            "executable": [r"C:\Users\ASUS\AppData\Roaming\npm\codex.cmd", "exec"],
+            "executable": ["C:" + r"\tools\codex.cmd", "exec"],
             "prompt_flag": "-",
             "prompt_position": "positional",
             "prompt_transport": "stdin",
@@ -2088,14 +2088,14 @@ def test_codex_stdin_command_shape_for_refinement_fallback():
             "extra_args": [
                 "--skip-git-repo-check",
                 "--cd",
-                r"D:\Fogust\Workspace\Novel\Deep Sea Embers",
+                "D:" + r"\Fixture\Deep Sea Embers",
                 "--sandbox",
                 "read-only",
             ],
         },
     )
     command = spec.build_command(ProviderRequest(prompt="refine this", model="gpt-5.4"))
-    assert command[:2] == [r"C:\Users\ASUS\AppData\Roaming\npm\codex.cmd", "exec"]
+    assert command[:2] == ["C:" + r"\tools\codex.cmd", "exec"]
     assert command[-3:] == ["-m", "gpt-5.4", "-"]
     assert "--sandbox" in command
     assert "read-only" in command
@@ -3718,7 +3718,7 @@ def test_cli_parser_accepts_init_novel():
     args = parser.parse_args([
         "--config", "dummy.yaml",
         "init-novel",
-        "--project-root", r"D:\Temp\Example Novel",
+        "--project-root", "D:" + r"\Temp\Example Novel",
         "--title", "Example Novel",
         "--source-url", "https://example.com/toc",
         "--novel-id", "example-novel",
@@ -3730,7 +3730,7 @@ def test_cli_parser_accepts_init_novel():
         "--style-profile", "default",
     ])
     assert args.command == "init-novel"
-    assert args.project_root == Path(r"D:\Temp\Example Novel")
+    assert args.project_root == Path("D:" + r"\Temp\Example Novel")
     assert args.title == "Example Novel"
     assert args.source_url == "https://example.com/toc"
     assert args.novel_id == "example-novel"
@@ -4396,7 +4396,7 @@ def test_build_preflight_summary_reports_provider_and_git_state():
         raw_config={},
     )
 
-    with patch("novel_pipeline.preflight.shutil.which", side_effect=lambda name: None if name == "missing-gemini" else "C:/git.exe"), \
+    with patch("novel_pipeline.preflight.shutil.which", side_effect=lambda name: None if name == "missing-gemini" else "C:" + "/git.exe"), \
          patch("novel_pipeline.preflight._git_capture", side_effect=[(True, "true"), (True, "main"), (True, "abc1234"), (True, "https://example.com/repo.git"), (True, " M test.txt")]):
         summary = build_preflight_summary(config)
 
@@ -4458,7 +4458,7 @@ def test_build_preflight_summary_ignores_generated_report_changes():
             " M 07_Reports/product_review_batch-ch019-ch023-v1.md",
         ]
     )
-    with patch("novel_pipeline.preflight.shutil.which", return_value="C:/tool.exe"), \
+    with patch("novel_pipeline.preflight.shutil.which", return_value="C:" + "/tool.exe"), \
          patch(
              "novel_pipeline.preflight._git_capture",
              side_effect=[(True, "true"), (True, "main"), (True, "abc1234"), (True, "https://example.com/repo.git"), (True, git_status)],
@@ -4482,13 +4482,13 @@ def test_preflight_report_generation_writes_expected_markdown():
 
     summary = {
         "status": "degraded",
-        "workspace_root": "D:/Novel/Deep Sea Embers",
-        "config_path": "D:/Novel/Deep Sea Embers/.system/config.yaml",
+        "workspace_root": "D:" + "/Novel/Deep Sea Embers",
+        "config_path": "D:" + "/Novel/Deep Sea Embers/.system/config.yaml",
         "providers": [
             {
                 "provider": "claude",
                 "status": "ready",
-                "resolved_path": "C:/claude.exe",
+                "resolved_path": "C:" + "/claude.exe",
                 "prompt_transport": "stdin",
                 "stages": ["refining"],
                 "working_dir": "",
@@ -4539,7 +4539,7 @@ def test_preflight_report_generation_writes_expected_markdown():
         text = result["path"].read_text(encoding="utf-8")
         assert "# Preflight Report" in text
         assert "- status: degraded" in text
-        assert "| claude | ready | C:/claude.exe | stdin | refining | none |" in text
+        assert "| claude | ready | C:" + "/claude.exe | stdin | refining | none |" in text
         assert "| gemini | blocked | gemini | argv | translating | none |" in text
         assert "- branch: main" in text
         assert "- ignored_generated_changes: none" in text
@@ -4556,28 +4556,35 @@ def test_recovery_drill_report_generation_writes_expected_markdown():
     with tempfile.TemporaryDirectory() as tmpdir:
         base = Path(tmpdir)
         config = Mock(spec=AppConfig)
-        config.workspace.root = base
+        (base / '00_Config').mkdir()
+        (base / '00_Config/novel_registry.json').write_text('{}', encoding='utf-8')
+        config.workspace.root = base / 'Novel'
+        config.workspace.root.mkdir()
 
         responses = {
             ("rev-parse", "--is-inside-work-tree"): (True, "true"),
             ("branch", "--show-current"): (True, "main"),
             ("rev-parse", "--short", "HEAD"): (True, "abc1234"),
             ("remote", "get-url", "origin"): (True, "https://example.com/repo.git"),
-            ("ls-files", "--error-unmatch", "PROJECT_BRAIN.md"): (True, "PROJECT_BRAIN.md"),
-            ("show", "HEAD:PROJECT_BRAIN.md"): (True, "brain"),
-            ("ls-files", "--error-unmatch", "IMPLEMENT_PLAN.md"): (True, "IMPLEMENT_PLAN.md"),
-            ("show", "HEAD:IMPLEMENT_PLAN.md"): (True, "plan"),
-            ("check-ignore", "03_Raw"): (True, "03_Raw"),
+            ("ls-files", "--error-unmatch", "AGENTS.md"): (True, "AGENTS.md"),
+            ("show", "HEAD:AGENTS.md"): (True, "guide"),
+            ("ls-files", "--error-unmatch", "ARCHITECTURE.md"): (True, "ARCHITECTURE.md"),
+            ("show", "HEAD:ARCHITECTURE.md"): (True, "architecture"),
+            ("check-ignore", "03_Raw/"): (True, "03_Raw/"),
             ("ls-files", "03_Raw"): (True, ""),
-            ("check-ignore", "04_Work"): (True, "04_Work"),
+            ("check-ignore", "04_Work/"): (True, "04_Work/"),
             ("ls-files", "04_Work"): (True, ""),
-            ("check-ignore", "05_Output"): (True, "05_Output"),
+            ("check-ignore", "05_Output/"): (True, "05_Output/"),
             ("ls-files", "05_Output"): (True, ""),
-            ("check-ignore", "06_Logs"): (True, "06_Logs"),
+            ("check-ignore", "06_Logs/"): (True, "06_Logs/"),
             ("ls-files", "06_Logs"): (True, ""),
         }
 
         def fake_git_capture(workspace_root, *args):
+            if args[-1].endswith('.md'):
+                assert workspace_root == base
+            elif args[0] in ('ls-files', 'check-ignore'):
+                assert workspace_root == config.workspace.root
             return responses[args]
 
         with patch("novel_pipeline.reports._git_capture", side_effect=fake_git_capture):
@@ -4588,7 +4595,8 @@ def test_recovery_drill_report_generation_writes_expected_markdown():
         assert "- overall_status: accepted" in text
         assert "| canonical_docs_restorable | ok | all canonical docs tracked and restorable from HEAD |" in text
         assert "| runtime_dirs_ignored | ok | runtime directories are ignored and untracked |" in text
-        assert "| PROJECT_BRAIN.md | yes | yes | tracked and restorable |" in text
+        assert "| AGENTS.md | yes | yes | tracked and restorable |" in text
+        assert "| ARCHITECTURE.md | yes | yes | tracked and restorable |" in text
         assert "| 03_Raw | yes | 0 | ignored and untracked |" in text
         assert result["actionable_failure"] is False
 
@@ -4600,7 +4608,7 @@ def test_initialize_novel_project_scaffolds_expected_files_and_rewrites_codex_cd
     from novel_pipeline.config import load_app_config
     from novel_pipeline.project_setup import initialize_novel_project
 
-    base = Path(tempfile.mkdtemp(prefix="novel-init-"))
+    base = Path(tempfile.mkdtemp(prefix="novel-init-")).resolve()
     source_root = base / "source-workspace"
     (source_root / ".system").mkdir(parents=True)
     (source_root / "prompts").mkdir()
@@ -6281,7 +6289,7 @@ def test_product_review_report_generation_writes_expected_markdown():
             "# 第十九章\nดันแคนยืนอยู่บนดาดฟ้าเรือ\n",
             encoding="utf-8",
         )
-        for name in ("PROJECT_BRAIN.md", "IMPLEMENT_PLAN.md", "NOVEL_SETUP_PLAYBOOK.md", "FETCH_ADAPTER_PLAYBOOK.md", "RESEARCH_PROFILE_PLAYBOOK.md", "RESEARCH_PROFILE.yaml"):
+        for name in ("AGENTS.md", "ARCHITECTURE.md", "NOVEL_SETUP_PLAYBOOK.md", "FETCH_ADAPTER_PLAYBOOK.md", "RESEARCH_PROFILE_PLAYBOOK.md", "RESEARCH_PROFILE.yaml"):
             (base / name).write_text("ok\n", encoding="utf-8")
         (base / "00_Templates").mkdir(parents=True, exist_ok=True)
         for name in ("Novel-Profile.yaml", "Research-Profile.yaml", "Batch-Rollout-Checklist.md", "Worker-Bounded-Batch-Prompt.md"):

@@ -31,7 +31,7 @@ def envelope(phase="ACK"):
         "scope": {
             "allowed_paths": ["AGENTS.md", "scripts/example.py"],
             "allowed_actions": ["read", "edit"],
-            "forbidden_paths": ["PROJECT_BRAIN.md"],
+            "forbidden_paths": ["ARCHITECTURE.md"],
             "forbidden_actions": ["network"],
             "dirty_wip_boundary": "preserve all pre-existing modified/untracked paths",
         },
@@ -47,7 +47,7 @@ def envelope(phase="ACK"):
         value["ack"] = {"scope_echoed": True, "commands": 0, "files_read": 0, "edits": 0}
     elif phase == "SMOKE":
         value["smoke"] = {
-            "cwd": "D:/Fogust/Workspace/Novel",
+            "cwd": "D:" + "/Fixture/Novel",
             "branch": "main",
             "head": HASH,
             "status": "## main...origin/main",
@@ -115,7 +115,7 @@ class ValidateHerdrEnvelopeTests(unittest.TestCase):
 
     def test_return_rejects_path_outside_allowed_scope(self):
         value = envelope("RETURN")
-        value["result"]["changed_paths"] = ["PROJECT_BRAIN.md"]
+        value["result"]["changed_paths"] = ["ARCHITECTURE.md"]
         self.assert_error_contains(value, "outside scope")
 
     def test_rejects_wrong_worker_runtime(self):

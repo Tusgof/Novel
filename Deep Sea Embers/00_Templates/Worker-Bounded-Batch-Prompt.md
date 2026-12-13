@@ -18,9 +18,9 @@ You are a bounded worker for one Deep Sea Embers batch. Execute only the assigne
 
 Read these paths relative to the Novel repository root before doing any work:
 
-- `PROJECT_BRAIN.md`
+- `ARCHITECTURE.md`
 - `AGENTS.md`
-- `IMPLEMENT_PLAN.md`
+- `NOVEL_OPERATOR_GUIDE.md`
 - `HERDR_WORKER_PROTOCOL.md`
 - `Deep Sea Embers/07_Reports/v3_10_repeatable_rollout_protocol.md` (historical context)
 - `<RUN_SPECIFIC_REPORT_FILES>`

@@ -2,8 +2,6 @@
 
 คู่มือสั่งงานระบบแปลนิยายให้ได้มาตรฐานและมีประสิทธิภาพ
 
-Last updated: 2026-11-05
-
 ## Runtime ปัจจุบัน: Lean
 
 คำสั่งทุกเรื่องเลือก `.system/config.yaml` ของเรื่องนั้นอย่างชัดเจน ใช้ runtime กลางที่ `Novel/novel_pipeline/` ไม่เรียก pipeline จากโฟลเดอร์ DSE
@@ -28,7 +26,7 @@ registry คือขอบเขต reader ที่ตั้งใจไว้
 หลังตรวจ release บนเว็บจริงแล้ว เพิ่ม publication cohort พร้อม revision/URL/evidence
 ใน `00_Config/quality_incidents.json` แล้วบันทึก reader incident ด้วย ID เดิมไม่ซ้ำ
 การ generate ซ้ำไม่นับเป็น publish ใหม่ ประวัติย้อนหลังที่ไม่ครบจะแสดงเป็น lower bound
-ไม่แสดงเป็นอัตราความผิดพลาดที่แน่นอน ดูขั้นตรวจใน Feature Map: `governance-health.md`
+ไม่แสดงเป็นอัตราความผิดพลาดที่แน่นอน ดูขั้นตรวจใน [คู่มือตรวจสถานะ](.agents/skills/novel-verify/references/features/workspace-health.md)
 
 ### โมเดล OpenCode Go ที่เลือกใช้
 

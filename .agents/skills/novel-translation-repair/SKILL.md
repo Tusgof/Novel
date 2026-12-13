@@ -12,7 +12,7 @@ This is a Worker skill for the post-QA part of a bounded Lean translation run. T
 - Work only inside the exact run, novel, chapter, and paths authorized by the HERDR order.
 - Treat QA feedback as evidence to investigate, not as text to copy into the translation.
 - Preserve the original source and ledger history. Never force-accept, weaken a gate, publish, or change a provider route.
-- Do not edit `PROJECT_BRAIN.md`, `IMPLEMENT_PLAN.md`, `AGENTS.md`, architecture, or shared policy files.
+- Do not edit `AGENTS.md`, architecture, operator guides, or shared policy files.
 - If another worker owns a path, a provider is failing globally, or the scope is ambiguous, preserve evidence and return `blocked`.
 
 ## Workflow

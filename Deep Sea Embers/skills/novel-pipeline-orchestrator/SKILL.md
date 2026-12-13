@@ -31,7 +31,7 @@ Global flags: `--config <path>` (default `.system/config.yaml`), `--novel <id>`
 ## Human Gates
 
 - **Glossary approval** — interactive terminal input for each pending term
-- **QA hard-fail escalation** — force-accept / skip / inspect-and-retry
+- **QA hard-fail escalation** — quarantine and inspect; never force-accept
 - **Batch chapter failure** — continue to next chapter / stop entire batch
 
 ## Runtime Artifacts
@@ -46,4 +46,4 @@ Global flags: `--config <path>` (default `.system/config.yaml`), `--novel <id>`
 
 - Do not embed prompt bodies here; use files under `prompts/`.
 - Do not implement retry, state persistence, or provider subprocess logic here.
-- Treat `PROJECT_BRAIN.md` as the source of truth.
+- Follow the root `AGENTS.md` and selected novel config; check actual run state before resuming.

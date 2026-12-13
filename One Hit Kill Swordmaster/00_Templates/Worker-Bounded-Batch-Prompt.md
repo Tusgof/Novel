@@ -18,9 +18,9 @@ You are a bounded worker for one One Hit Kill Swordmaster batch. Execute only th
 
 Read these paths relative to the Novel repository root before doing any work:
 
-- `PROJECT_BRAIN.md`
+- `ARCHITECTURE.md`
 - `AGENTS.md`
-- `IMPLEMENT_PLAN.md`
+- `NOVEL_OPERATOR_GUIDE.md`
 - `HERDR_WORKER_PROTOCOL.md`
 - `<RUN_SPECIFIC_REPORT_FILES>`
 
