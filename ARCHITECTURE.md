@@ -2,7 +2,7 @@
 
 Current ownership only; historical migrations are in Git/evidence, not this file.
 
-This document defines stable ownership and runtime boundaries. Current status belongs in `PROJECT_BRAIN.md`; planned work belongs in `IMPLEMENT_PLAN.md`.
+For observed state use `python scripts/workspace_health.py status` and the selected run's status, not historical totals.
 
 ## 1. Product Boundary
 
@@ -23,9 +23,9 @@ This is the multi-novel system and owns behavior that must be safe for every nov
 | OpenCode execution | `scripts/opencode_provider_shim.py`, `.opencode/agents/novel-worker.md` | Go text-stage transport and the bounded Worker profile; credentials remain outside the repository |
 | Registry and shared policy | `00_Config/` | novel registry, cross-novel quality thresholds, reader policy |
 | Reader | `MoonRead/` | generated reader content, UI, publish verification, lint/build/smoke |
-| Durable project memory | root `PROJECT_BRAIN.md`, `IMPLEMENT_PLAN.md`, `ARCHITECTURE.md`, `AGENTS.md` | intent, roadmap, structure, behavior policy |
+| Operation | `AGENTS.md`, `NOVEL_OPERATOR_GUIDE.md`, `HERDR_WORKER_PROTOCOL.md` | safety, operator commands and bounded handoffs |
 | Evidence | root `01_Research_Log/`, `07_Reports/` | curated conclusions; generated Sentinel runs live under ignored `07_Reports/generated/`; read-only scope index in `scripts/workspace_health.py` |
-| Decisions / quality measurement | `DECISIONS.md`, `00_Config/quality_incidents.json` | append-only policy history and evidenced publication/reader-incident cohorts; no duplicate current chapter tally |
+| Quality measurement | `00_Config/quality_incidents.json` | evidenced publication/reader-incident cohorts; no duplicate current chapter tally |
 
 Project-layer code may read a selected novel context, but it must not contain default paths to a specific novel. Shared code must use `AppConfig.workspace` and the selected config's registry identity.
 
@@ -129,7 +129,7 @@ not a proof of meaning preservation; track escaped incidents separately.
 
 ## 6. Ownership
 
-- Codex owns project architecture, layer promotion, provider-routing changes, run scope, acceptance, documentation, commit, and publication decisions.
+- The owner authorizes scope, provider changes and publication. The Inspector checks architecture, layer promotion, acceptance evidence and integration within that authority.
 - The current Worker profile uses OpenCode Go through the HERDR sequence. Historical Luna handoffs are compatibility evidence. A Worker cannot change project policy, routing, quality thresholds, or canonical docs without a separate authorized order.
 - Novel configuration owns data and voice for that novel, not the shared runtime.
 - MoonRead consumes verified generated content and never mutates translation source, glossary, ledger, or work artifacts.
@@ -154,3 +154,11 @@ is a separate child session with an explicit work order, not this text agent.
 - No command may silently fall back to DSE or another sibling novel.
 - A command must not mutate novel identity with `--novel`; the selected `.system/config.yaml` is authoritative.
 - No experiment or production run is complete without deterministic checks, blocking Sentinel, and the major-run spot-check policy where applicable.
+
+## 8. Production constraints from earlier runs
+
+- Before republication, adjudicate the open DSE ch140–160 glossary and HGD ch149/203/206 sample findings against source, output and glossary. These are not all confirmed defects. See [audit evidence](07_Reports/governance_detection_fix_20261115.md). Never waive thresholds or rewrite output automatically.
+- The Dec 4 Code extensions were source-backed through Investing ch095 (Thai title added) and Fusionpunk ch082. Fusionpunk ch083+ lacked a free English source, not a quality pass or failure. Require new source evidence to continue. Use frozen local English context per batch; keep private inputs under ignored `04_Work/code_orders/` out of Git.
+- Investing's returns mean rewards, not time loops. Preserve its separate voice and setup evidence (bounded pilot, 10 in-sample and 10 fixed-seed out-of-sample chapters within the first sixty). Source-pending drafts such as Young God need source verification, glossary review and a bounded pilot; an English listing account is not proof of original authorship.
+- Historical approvals included Ten Day Ultimatum ch011–020 after QA route correction and Infinite Regressor Stories ch021–030 replacing Pipe with Lean. Neither past approvals nor extra local files extend scope. Follow the registry for current ranges and translator labels.
+- The November Go routes selected DeepSeek V4.1 Flash and Claude Haiku 5.5, not Gemini. Follow each current `.system/providers.yaml`; old benchmark traces do not establish quota or authorize paid comparisons, unattended continuation or alternate routes.

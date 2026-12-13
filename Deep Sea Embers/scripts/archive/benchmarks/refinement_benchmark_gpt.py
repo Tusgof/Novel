@@ -135,7 +135,7 @@ def run_codex_stdin(prompt: str, model: str, output_file: Path, project_root: Pa
     try:
         # Construct command
         # Use codex.cmd path as per provider spec
-        codex_path = r"C:\Users\ASUS\AppData\Roaming\npm\codex.cmd"
+        codex_path = "codex.cmd"
         cmd = [
             codex_path, "exec",
             "-m", model,
@@ -482,7 +482,7 @@ def generate_report(experiment_dir, results, report_path):
     lines.append('"@ | codex exec \\')
     lines.append('  -m gpt-5.4 \\')
     lines.append('  --skip-git-repo-check \\')
-    lines.append('  --cd "D:\\Fogust\\Workspace\\Novel\\Deep Sea Embers" \\')
+    lines.append('  --cd "Deep Sea Embers" \\')
     lines.append('  --sandbox read-only \\')
     lines.append('  --output-last-message "<OUTPUT_FILE>" \\')
     lines.append('  -')

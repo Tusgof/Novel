@@ -260,14 +260,14 @@ Copy this template when starting a new research log:
 ### Step 1: Verify the log file
 
 ตรวจสอบว่าไฟล์ log:
-- อยู่ใน `01_Research_Log/` directory (full path: `D:\Fogust\Workspace\Novel\01_Research_Log`)
+- อยู่ใน `01_Research_Log/` ที่รากของ repository
 - ชื่อไฟล์ตรงตาม naming convention
 - มีครบทั้ง 6 sections
 
 ### Step 2: Commit and push to GitHub
 
 ```powershell
-cd D:\Fogust\Workspace\Novel
+cd (git rev-parse --show-toplevel)
 git add 01_Research_Log/
 git commit -m "research-log: <short description of experiment>"
 git push origin main

@@ -176,7 +176,7 @@ class WorkspaceRoutingTests(unittest.TestCase):
 
         with self.assertRaises(ConfigError):
             _resolve_provider_command(
-                (r"D:\\Fogust\\Workspace\\Novel\\Deep Sea Embers\\scripts\\openrouter_provider_shim.py",),
+                ("D:" + r"\\Fixture\\Deep Sea Embers\\scripts\\openrouter_provider_shim.py",),
                 novel_root=ROOT / "One Hit Kill Swordmaster",
                 workspace_root=ROOT,
             )
@@ -359,7 +359,7 @@ class WorkspaceRoutingTests(unittest.TestCase):
 
     def test_partial_promotion_is_reported_when_later_disk_write_fails(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
-            root = Path(temporary)
+            root = Path(temporary).resolve()
             workspace = SimpleNamespace(root=root, work=root / "04_Work", output=root / "05_Output", glossary_dir=root / "01_Glossary")
             config = SimpleNamespace(novel_id="fixture", workspace=workspace)
             workspace.glossary_dir.mkdir()
@@ -483,7 +483,7 @@ class WorkspaceRoutingTests(unittest.TestCase):
 
     def test_production_continues_after_chapter_failure(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
-            root = Path(temporary)
+            root = Path(temporary).resolve()
             workspace = SimpleNamespace(
                 root=root,
                 work=root / "04_Work",

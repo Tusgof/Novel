@@ -27,4 +27,4 @@ Prompt summary:
 
 Source generated original:
 
-- `C:\Users\ASUS\.codex\generated_images\019d92f4-09d4-7191-b6a7-550e3824e6a5\ig_036b9b6210c766fa016a44164256e48198b228afc112c2aecc.png`
+- `$HOME/.codex/generated_images/019d92f4-09d4-7191-b6a7-550e3824e6a5/ig_036b9b6210c766fa016a44164256e48198b228afc112c2aecc.png`

@@ -2458,6 +2458,14 @@ def build_preflight_report(*, config: Any, output: Path | None = None) -> dict[s
     }
 
 
+CANONICAL_DOCS = ('AGENTS.md', 'ARCHITECTURE.md')
+
+
+def _docs_root(novel: Path) -> Path:
+    # Registered novels share the repository docs; standalone projects own theirs.
+    return novel.parent if (novel.parent / '00_Config/novel_registry.json').is_file() else novel
+
+
 def build_recovery_drill_report(*, config: Any, output: Path | None = None) -> dict[str, Any]:
     workspace_root = config.workspace.root
     git_available, inside = _git_capture(workspace_root, "rev-parse", "--is-inside-work-tree")
@@ -2465,15 +2473,12 @@ def build_recovery_drill_report(*, config: Any, output: Path | None = None) -> d
     head_ok, head = _git_capture(workspace_root, "rev-parse", "--short", "HEAD")
     origin_ok, origin = _git_capture(workspace_root, "remote", "get-url", "origin")
 
-    canonical_paths = [
-        "PROJECT_BRAIN.md",
-        "IMPLEMENT_PLAN.md",
-    ]
+    docs = _docs_root(workspace_root)
     canonical_rows: list[dict[str, str]] = []
     canonical_fail = False
-    for relative_path in canonical_paths:
-        tracked_ok, tracked_output = _git_capture(workspace_root, "ls-files", "--error-unmatch", relative_path)
-        restore_ok, _ = _git_capture(workspace_root, "show", f"HEAD:{relative_path}")
+    for relative_path in CANONICAL_DOCS:
+        tracked_ok, tracked_output = _git_capture(docs, "ls-files", "--error-unmatch", relative_path)
+        restore_ok, _ = _git_capture(docs, "show", f"HEAD:{relative_path}")
         detail = "tracked and restorable"
         if not tracked_ok:
             detail = tracked_output or "not tracked"
@@ -2572,10 +2577,7 @@ def build_product_review_report(*, config: Any, run_id: str, output: Path | None
     preflight = build_preflight_summary(config)
     root = config.workspace.root
 
-    canonical_docs = [
-        "PROJECT_BRAIN.md",
-        "IMPLEMENT_PLAN.md",
-    ]
+    docs = _docs_root(root)
     retired_docs = [
         "MASTER_PLAN.md",
         "REPORT.md",
@@ -2594,8 +2596,8 @@ def build_product_review_report(*, config: Any, run_id: str, output: Path | None
         "novel_pipeline/project_setup.py",
     ]
 
-    canonical_present = [name for name in canonical_docs if (root / name).exists()]
-    canonical_missing = [name for name in canonical_docs if not (root / name).exists()]
+    canonical_present = [name for name in CANONICAL_DOCS if (docs / name).is_file()]
+    canonical_missing = [name for name in CANONICAL_DOCS if name not in canonical_present]
     retired_present = [name for name in retired_docs if (root / name).exists()]
     retired_absent = [name for name in retired_docs if not (root / name).exists()]
     required_present = [name for name in required_product_files if (root / name).exists()]
