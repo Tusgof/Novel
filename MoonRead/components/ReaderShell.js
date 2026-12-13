@@ -647,7 +647,8 @@ function ChapterView({ chapter, neighbors, chapters, blocks, book, changeChapter
   const sheetNight = settings.theme === "night" ? " night" : "";
   const bookmarked = store.isBookmarked(slug, chapter.id);
   const resume = store.getProgress(slug);
-  const resumeHref = review && chapters.some((item) => item.href === resume?.href) ? resume.href : null;
+  // Older saved entries may still carry the long URL. Only use a current manifest link.
+  const resumeHref = review ? chapters.find((item) => item.id === resume?.chapterId)?.href : null;
   const previousIntent = reviewMode === "review" ? "review" : "previous";
   const previousReviews = review || (resume && resume.chapterId !== neighbors.previous?.id);
   const previousLabel = previousReviews ? "ตอนก่อนหน้า · อ่านทวน" : "ตอนก่อนหน้า";
@@ -698,8 +699,8 @@ function ChapterView({ chapter, neighbors, chapters, blocks, book, changeChapter
           <button className="text-button" type="button" onClick={keepReadingHere}>บันทึกจุดอ่านที่นี่</button>
         </div> : null}
         <nav className="reader-stepper" aria-label="เปลี่ยนตอนระหว่างอ่าน">
-          {neighbors.previous ? <Link prefetch={false} href={chapterDestination(neighbors.previous.href, previousIntent)} onNavigate={(e) => follow(e, neighbors.previous.href, previousIntent)}><ChevronLeft size={16} aria-hidden="true" /> {previousLabel}</Link> : <span />}
-          {neighbors.next ? <Link prefetch={false} className="reader-quick-next" href={chapterDestination(nextHref, nextIntent)} onNavigate={(e) => follow(e, nextHref, nextIntent)}>ตอนถัดไป <ChevronRight size={16} /></Link> : <span />}
+          {neighbors.previous ? <Link rel="prev" prefetch={false} href={chapterDestination(neighbors.previous.href, previousIntent)} onNavigate={(e) => follow(e, neighbors.previous.href, previousIntent)}><ChevronLeft size={16} aria-hidden="true" /> {previousLabel}</Link> : <span />}
+          {neighbors.next ? <Link rel="next" prefetch={false} className="reader-quick-next" href={chapterDestination(nextHref, nextIntent)} onNavigate={(e) => follow(e, nextHref, nextIntent)}>ตอนถัดไป <ChevronRight size={16} /></Link> : <span />}
         </nav>
         {!tocOpen && navigationMessage ? <div className="reader-retry">{navigationMessage}</div> : null}
         <div className="reader-bookmark-notice" role="status">{!navigationMessage && bookmarkNotice ? bookmarkNotice.text : ""}</div>
