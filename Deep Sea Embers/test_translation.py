@@ -4570,13 +4570,13 @@ def test_recovery_drill_report_generation_writes_expected_markdown():
             ("show", "HEAD:AGENTS.md"): (True, "guide"),
             ("ls-files", "--error-unmatch", "ARCHITECTURE.md"): (True, "ARCHITECTURE.md"),
             ("show", "HEAD:ARCHITECTURE.md"): (True, "architecture"),
-            ("check-ignore", "03_Raw"): (True, "03_Raw"),
+            ("check-ignore", "03_Raw/"): (True, "03_Raw/"),
             ("ls-files", "03_Raw"): (True, ""),
-            ("check-ignore", "04_Work"): (True, "04_Work"),
+            ("check-ignore", "04_Work/"): (True, "04_Work/"),
             ("ls-files", "04_Work"): (True, ""),
-            ("check-ignore", "05_Output"): (True, "05_Output"),
+            ("check-ignore", "05_Output/"): (True, "05_Output/"),
             ("ls-files", "05_Output"): (True, ""),
-            ("check-ignore", "06_Logs"): (True, "06_Logs"),
+            ("check-ignore", "06_Logs/"): (True, "06_Logs/"),
             ("ls-files", "06_Logs"): (True, ""),
         }
 

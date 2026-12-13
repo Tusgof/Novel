@@ -2499,7 +2499,11 @@ def build_recovery_drill_report(*, config: Any, output: Path | None = None) -> d
     runtime_rows: list[dict[str, str]] = []
     runtime_fail = False
     for relative_path in runtime_paths:
-        ignored_ok, ignored_output = _git_capture(workspace_root, "check-ignore", relative_path)
+        # Git needs a trailing slash to match a directory-only rule before
+        # the first run creates these directories in a fresh checkout.
+        target = workspace_root / relative_path
+        probe = relative_path if target.exists() or target.is_symlink() else relative_path + "/"
+        ignored_ok, _ = _git_capture(workspace_root, "check-ignore", probe)
         tracked_ok, tracked_output = _git_capture(workspace_root, "ls-files", relative_path)
         tracked_entries = [line for line in tracked_output.splitlines() if line.strip()] if tracked_ok else []
         detail = "ignored and untracked"

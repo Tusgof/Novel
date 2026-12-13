@@ -3,11 +3,14 @@
 import hashlib
 import json
 from pathlib import Path
+import subprocess
 import tempfile
+from types import SimpleNamespace
 import unittest
 
 from scripts import workspace_health as health
 from novel_pipeline.config import load_app_config
+from novel_pipeline.reports import build_recovery_drill_report
 
 
 ROOT = Path(__file__).resolve().parent
@@ -164,6 +167,26 @@ class WorkspaceHealthTests(unittest.TestCase):
     def test_real_checkout_passes_workspace_check(self):
         result = health.check(ROOT)
         self.assertTrue(result["passed"], result["errors"])
+
+    def test_recovery_checks_absent_runtime_directories_and_rejects_tracked_files(self):
+        def git(*args):
+            subprocess.run(['git', *args], cwd=self.root, check=True)
+
+        novel = self.root / 'Novel'
+        novel.mkdir()
+        config = SimpleNamespace(workspace=SimpleNamespace(root=novel))
+        (self.root / '.gitignore').write_text('03_Raw/\n04_Work/\n05_Output/\n06_Logs/\n', encoding='utf-8')
+        git('init', '-q')
+
+        def runtime_status():
+            checks = build_recovery_drill_report(config=config)['checks']
+            return next(c['status'] for c in checks if c['check'] == 'runtime_dirs_ignored')
+
+        self.assertEqual(runtime_status(), 'ok')
+        (novel / '04_Work').mkdir()
+        (novel / '04_Work/result').touch()
+        git('add', '-f', 'Novel/04_Work/result')
+        self.assertEqual(runtime_status(), 'fail')
 
     def test_new_novels_have_their_own_voice_and_truthful_pending_state(self):
         for folder, slug, style, other_terms in (
