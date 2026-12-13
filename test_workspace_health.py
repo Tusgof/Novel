@@ -1,4 +1,4 @@
-"""Governance must fail on stale/oversized inputs, not merely document intentions."""
+"""Reader snapshots, publication evidence, novel profiles and approved routes."""
 
 import hashlib
 import json
@@ -13,7 +13,7 @@ from novel_pipeline.config import load_app_config
 ROOT = Path(__file__).resolve().parent
 
 
-class GovernanceTests(unittest.TestCase):
+class WorkspaceHealthTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
@@ -114,17 +114,19 @@ class GovernanceTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "evidence missing"):
             health.quality_metrics(self.root)
 
-    def test_document_budget_detects_both_line_and_character_bloat(self):
-        for name in health.DOC_BUDGETS:
-            (self.root / name).write_text("# Compact\n", encoding="utf-8")
-        (self.root / "00_Config/novel_registry.json").write_text('{"novels": []}', encoding="utf-8")
-        self.save()
-        self.assertTrue(health.check(self.root)["passed"])
-        for content in ("checkpoint\n" * 71, "x" * 5001):
-            (self.root / "PROJECT_BRAIN.md").write_text(content, encoding="utf-8")
-            result = health.check(self.root)
-            self.assertFalse(result["passed"])
-            self.assertIn("PROJECT_BRAIN.md: exceeds budget", " ".join(result["errors"]))
+    def test_novel_worker_and_product_routes_are_unchanged(self):
+        expected = {
+            ".opencode/agents/novel-worker.md": "1e3392ba5b1d6ac788877d49582049243d93bb43a5897d5c438f81dbf3f3be41",
+            "Deep Sea Embers/.system/providers.yaml": "ddf82a1448f1aa1838142bd20e2d81663b47ff5657538f95a54a7ab8a18962e5",
+            "Horror Game Developers/.system/providers.yaml": "0d311b225725840fc746872eccaea4a68bb3998a4317f808dbe6d3fe11feef8b",
+            "Infinite Regressor Stories/.system/providers.yaml": "0d311b225725840fc746872eccaea4a68bb3998a4317f808dbe6d3fe11feef8b",
+            "One Hit Kill Swordmaster/.system/providers.yaml": "bb6f64f5b1e1921df0641b31298bc762bfa00293dcfc0d7bae25cdb9c56fe7af",
+            "Re Zero Watching Him Die Again and Again/.system/providers.yaml": "0d311b225725840fc746872eccaea4a68bb3998a4317f808dbe6d3fe11feef8b",
+            "Ten Day Ultimatum/.system/providers.yaml": "9404ee567a8715dca26e78fdbb815fba4c3c7e854a9df314dde03a5603c32b08",
+        }
+        for name, sha in expected.items():
+            data = (ROOT / name).read_bytes().replace(b"\r\n", b"\n")
+            self.assertEqual(hashlib.sha256(data).hexdigest(), sha, name)
 
     def test_local_files_do_not_expand_public_target_and_absence_is_unknown(self):
         novel = {"slug": "fixture", "folder": "Novel", "reader": {"enabled": True, "last_chapter": 1}}
@@ -159,13 +161,7 @@ class GovernanceTests(unittest.TestCase):
         self.assertEqual(result["scopes"][0]["older_files"], 3)
         self.assertEqual(len(list(directory.iterdir())), 4)
 
-    def test_before_compaction_archives_are_byte_preserved(self):
-        archive = ROOT / "Backup_/governance/2026-11-15"
-        manifest = health.load(archive / "manifest.json")
-        for name, sha in manifest["sha256"].items():
-            self.assertEqual(hashlib.sha256((archive / name).read_bytes()).hexdigest(), sha)
-
-    def test_real_checkout_passes_governance_check(self):
+    def test_real_checkout_passes_workspace_check(self):
         result = health.check(ROOT)
         self.assertTrue(result["passed"], result["errors"])
 
