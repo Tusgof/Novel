@@ -362,25 +362,6 @@
       }
     },
     {
-      "slug": "i-have-a-safe-city",
-      "folder": "I Have a Safe City",
-      "source_language": "en",
-      "raw_dir": "03_Raw",
-      "work_dir": "04_Work",
-      "output_dir": "05_Output",
-      "author": "糖中猫 (Tang Zhong Mao)",
-      "source_site": "awanderingpotato.com",
-      "source_url": "https://awanderingpotato.com/2026/04/01/i-have-a-safe-city/",
-      "reader": {
-        "enabled": false,
-        "legacy_default": false,
-        "first_chapter": 1,
-        "last_chapter": 0,
-        "title": "I Have a Safe City"
-      },
-      "title_policy": {"english_source_titles_require_thai_output": true, "generic_title_prefix": "บทที่"}
-    },
-    {
       "slug": "im-a-young-god-wont-you-raise-me",
       "folder": "Im a Young God Wont You Raise Me",
       "source_language": "en",
