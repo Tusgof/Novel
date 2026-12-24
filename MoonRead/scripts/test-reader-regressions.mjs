@@ -719,6 +719,82 @@ test("printed Deep Sea Embers numbers agree with search without changing stable 
   }, { seeded: false });
 });
 
+test("short chapter links preserve redirects, top navigation, contents and publication boundaries", async () => {
+  for (const [width, alias, slug] of [
+    [1440, "gacha", "a-gacha-addicts-fusionpunk-life"],
+    [390, "investing", "investing-in-my-crippled-wife"],
+  ]) {
+    const snapshot = JSON.parse(fs.readFileSync(path.join(appRoot, "content/generated/books", slug, "manifest.json"), "utf8"));
+    const published = snapshot.chapters.filter((item) => item.status === "available");
+    const last = published.at(-1).number;
+    const legacy = `/books/${slug}/read/ch061`;
+    const short = `/${alias}/61`;
+    await withPage({ width, height: 800 }, async (page) => {
+      for (const query of ["", "?review=1", "?bookmark=1"]) {
+        const redirect = await page.request.get(baseUrl + legacy + query, { maxRedirects: 0 });
+        assert.equal(redirect.status(), 308);
+        assert.equal(redirect.headers().location, short + query);
+      }
+      await page.goto(baseUrl + legacy, { waitUntil: "networkidle" });
+      assert.equal(new URL(page.url()).pathname, short);
+      assert.equal(await page.locator(".reader-head .translator").textContent(), "[Code]");
+      assert.equal(await page.locator("html").getAttribute("data-initial-reader-theme"), "night");
+      const nav = page.getByRole("navigation", { name: "เปลี่ยนตอนระหว่างอ่าน" });
+      const prev = nav.getByRole("link", { name: /ตอนก่อนหน้า/ });
+      const next = nav.getByRole("link", { name: "ตอนถัดไป" });
+      assert.equal(await prev.getAttribute("rel"), "prev");
+      assert.equal(await next.getAttribute("rel"), "next");
+      for (const link of [prev, next]) assert.ok((await link.boundingBox()).height >= 44);
+      assert.ok(await nav.evaluate((el) => el.getBoundingClientRect().bottom < innerHeight &&
+        (el.compareDocumentPosition(document.querySelector(".reader-article")) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0));
+      assert.equal(await prev.getAttribute("href"), `/${alias}/60?previous=1`);
+      assert.equal(await next.getAttribute("href"), `/${alias}/62?next=1`);
+      assert.equal(await page.locator(".reader-bottom-nav a.next").getAttribute("href"), `/${alias}/62?next=1`);
+      await next.click();
+      await page.waitForURL(`${baseUrl}/${alias}/62`);
+      await page.waitForFunction(() => document.querySelector(".reader-kicker")?.textContent === "ตอน 062" && scrollY === 0);
+      await prev.click();
+      await page.waitForURL((url) => url.pathname === short);
+      await page.getByRole("button", { name: "เปิดสารบัญ" }).click();
+      const toc = page.locator(".sheet-toc a.ch-row");
+      assert.equal(await toc.count(), published.length);
+      assert.equal(await toc.last().getAttribute("href"), `/${alias}/${last}`);
+      await page.goto(`${baseUrl}/${alias}/1`);
+      assert.equal(await prev.count(), 0);
+      assert.equal(await next.getAttribute("href"), `/${alias}/2?next=1`);
+      await page.goto(`${baseUrl}/${alias}/${last}`);
+      assert.equal(await prev.getAttribute("href"), `/${alias}/${last - 1}?previous=1`);
+      assert.equal(await next.count(), 0);
+      await page.goto(`${baseUrl}/books/${slug}/chapters?chapter=061`, { waitUntil: "networkidle" });
+      assert.equal(await page.locator(`.toc-list a.chapter-link[href^="${short}"]`).count(), 1);
+      const missingId = `ch${String(last + 1).padStart(3, "0")}`;
+      for (const route of [`/${alias}/${last + 1}`, `/${alias}/061`, `/${alias}/oops`, `/books/${slug}/read/${missingId}`, "/unknown-book/1"]) {
+        assert.equal((await page.request.get(baseUrl + route, { maxRedirects: 0 })).status(), 404, route);
+      }
+      await page.goto(`${baseUrl}/read/ch001`);
+      assert.equal(await next.getAttribute("href"), "/read/ch002?next=1");
+    });
+  }
+});
+
+test("short chapter links resolve a saved legacy resume URL by stable chapter ID", async () => {
+  await withPage({ width: 390, height: 800 }, async (page) => {
+    const slug = "a-gacha-addicts-fusionpunk-life";
+    await page.goto(`${baseUrl}/`);
+    await page.evaluate(([key, slug]) => {
+      const state = JSON.parse(localStorage.getItem(key));
+      state.progress[slug] = { chapterId: "ch062", number: 62, href: `/books/${slug}/read/ch062`, percent: 34 };
+      state.bookmarks[slug] = [{ id: "ch061", number: 61, href: `/books/${slug}/read/ch061`, title: "Fixture" }];
+      localStorage.setItem(key, JSON.stringify(state));
+    }, [stateKey, slug]);
+    await page.goto(`${baseUrl}/shelf`, { waitUntil: "networkidle" });
+    await page.locator("#chapter-bookmarks a.chapter-link").filter({ hasText: "Fixture" }).click();
+    await page.waitForURL(`${baseUrl}/gacha/61?review=1`, { timeout: 5000 });
+    assert.equal(await page.locator(".review-toolbar-link").getAttribute("href", { timeout: 3000 }), "/gacha/62");
+    assert.equal((await storedState(page)).progress[slug].percent, 34);
+  });
+});
+
 test("long contents show a manageable range but search all published chapters", async () => {
   await withPage({ width: 390, height: 800 }, async (page) => {
     const longBook = "/books/investing-in-my-crippled-wife";
@@ -728,11 +804,11 @@ test("long contents show a manageable range but search all published chapters", 
     const rows = page.locator(".toc-list .ch-row");
     assert.equal(await rows.count(), 50);
     await page.getByRole("combobox", { name: "เรียงตอน" }).selectOption("recent");
-    assert.equal(await rows.first().locator(".chapter-link").getAttribute("href"), last.href);
+    assert.equal(await rows.first().locator(".chapter-link").getAttribute("href"), `/investing/${last.number}`);
     assert.equal(await rows.count(), (chapterNumber(last) - 1) % 50 + 1);
     await page.getByRole("searchbox", { name: "ค้นหาตอน" }).fill("๑๕");
     assert.equal(await rows.count(), 1);
-    assert.equal(await rows.first().locator(".chapter-link").getAttribute("href"), `${longBook}/read/ch015`);
+    assert.equal(await rows.first().locator(".chapter-link").getAttribute("href"), "/investing/15");
   }, { seeded: false });
 });
 
@@ -975,7 +1051,7 @@ test("chapter search submits and shows server results before JavaScript is ready
       await field.fill("075");
       await field.press("Enter");
       await page.waitForURL((url) => url.searchParams.get("chapter") === "075", { waitUntil: "commit" });
-      const result = page.locator(`.toc-list a[href="${book}/read/ch075"]`);
+      const result = page.locator('.toc-list a[href="/gacha/75"]');
       await result.waitFor();
       assert.equal(await page.locator(".toc-list a[href]").count(), 1);
       assert.equal(await field.inputValue(), "075");
@@ -984,7 +1060,7 @@ test("chapter search submits and shows server results before JavaScript is ready
       await page.waitForFunction(() => !document.querySelector('.toc-tools select').disabled);
       assert.equal(await field.inputValue(), "075");
       await result.click();
-      await page.waitForURL(`**${book}/read/ch075`);
+      await page.waitForURL("**/gacha/75");
     } finally { release(); }
   }, { seeded: false });
 });

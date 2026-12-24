@@ -18,8 +18,8 @@ You are a bounded worker for one Re:Zero fanfiction batch. Execute only the assi
 
 Read these paths relative to the Novel repository root before doing any work:
 
-- `PROJECT_BRAIN.md`
-- `IMPLEMENT_PLAN.md`
+- `ARCHITECTURE.md`
+- `NOVEL_OPERATOR_GUIDE.md`
 - `AGENTS.md`
 - `HERDR_WORKER_PROTOCOL.md`
 - `Re Zero Watching Him Die Again and Again/01_Glossary/Re Zero Canon and Pronoun Policy.md`
