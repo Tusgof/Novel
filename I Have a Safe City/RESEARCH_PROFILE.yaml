@@ -1,0 +1,18 @@
+schema_version: 1
+title: I Have a Safe City
+aliases: [我有一座安全城]
+source_url: https://awanderingpotato.com/2026/04/01/i-have-a-safe-city/
+status: pending
+synopsis: Cheng Qisheng cultivates a civilization on a miniature planet in the hope of finding a cure. Its destruction activates a city that can travel between disaster worlds.
+tags: [fantasy, disasters, city-building, survival, system]
+style_notes: >-
+  ใช้ภาษาไทยร่วมสมัย รักษาจังหวะมุกหน้าตายและความเร่งด่วนของภัยพิบัติ
+  ใช้ “เธอ” เมื่อผู้เล่าหมายถึงเฉิงชีเซิง และ “ฉัน” ในคำพูดทั่วไปของเธอ ปรับตามคู่สนทนา
+  แยกคำสวดของผู้ศรัทธาออกจากภาษาพูดและข้อความระบบ คงผู้ส่งและลำดับข้อความแชต
+  ตรวจจำนวนประชากร อัตราเวลา และเงื่อนไขการเลื่อนขั้นตามฉบับอังกฤษ
+reader_expectations: Translate each distinct title once as บทที่ N followed by its Thai title. Keep Arabic numerals and scene breaks.
+terminology: [Cheng Qisheng, Safe City, City Lord, Lord of the Star Sea]
+reference_links:
+  - https://awanderingpotato.com/2026/04/01/i-have-a-safe-city/
+  - https://www.jjwxc.net/onebook.php?novelid=9027064
+notes: Use the English TOC for starting points only. Follow in-body navigation and check part numbers; exclude WordPress related posts, comments and ads.
