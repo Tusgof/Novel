@@ -14,6 +14,7 @@ from novel_engine.replay.chapter_replay import replay_chapter
 from novel_engine.replay.engines import load_engine
 from novel_engine.replay.fake_provider import ReplayProvider
 from novel_engine.replay.sandbox import build_sandbox, commit_before
+from novel_pipeline import lean
 from novel_pipeline.config import load_app_config
 from tests.replay_fixture import build_recorded_fixture, write_glossary_term
 from tests.support import CONFIGS, ROOT, snapshot
@@ -88,6 +89,24 @@ class ChapterReplayTests(TemporaryDirectoryTestCase):
         self.assertIn("<WS>", outcome.error)
         self.assertNotIn(str(self.tmp), outcome.error)
 
+    def test_answer_rejected_as_truncated_is_rejected_again(self):
+        self.fixture = build_recorded_fixture(self.tmp / "truncated", self.engine, truncated_stage="refinement")
+        self.novel_root = self.fixture.data_root / self.fixture.novel_folder
+        self.run_dir = self.novel_root / "04_Work/_lean_runs" / self.fixture.run_id
+        outcome = self._replay("ch001")
+        self.assertTrue(outcome.replayable, outcome.reason)
+        self.assertEqual((outcome.status, outcome.unused_records), ("promoted", 0))
+        self.assertEqual([item["stage"] for item in outcome.served],
+                         ["literal_translation", "refinement", "refinement", "qa_judge", "term_harvest"])
+        self.assertEqual((self.tmp / "a/out/staged.md").read_bytes(),
+                         (self.run_dir / "_staged_output/ch001/ch001.md").read_bytes())
+
+    def test_sentinel_crash_is_reported_as_a_blocked_engine(self):
+        with patch.object(lean, "_run_production_sentinel", side_effect=RuntimeError("no Sentinel")):
+            outcome = self._replay("ch001")
+        self.assertEqual((outcome.replayable, outcome.reason), (False, "engine_blocked:ProductionGateError"))
+        self.assertEqual((outcome.status, outcome.error), ("blocked", "ProductionGateError: no Sentinel"))
+
     def test_real_provider_call_is_refused(self):
         def call_provider(_provider, *, stage, prompt):
             self.engine.providers_module._run_provider_process(
@@ -122,6 +141,7 @@ class ChapterReplayTests(TemporaryDirectoryTestCase):
         sandbox = self._sandbox("ch001")
         shutil.rmtree(sandbox.novel_root / "03_Raw/ch001")
         outcome = self._replay("ch001", sandbox=sandbox)
+        self.assertEqual((outcome.replayable, outcome.reason), (False, "engine_blocked:ValueError"))
         self.assertEqual(outcome.status, "blocked")
         self.assertIn("<WS>", outcome.error)
         self.assertNotIn(str(self.tmp), outcome.error)

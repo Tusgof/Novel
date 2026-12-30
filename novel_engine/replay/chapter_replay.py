@@ -71,7 +71,7 @@ def _replayed_run(engine: EngineHandle, provider: ReplayProvider, served: list[d
             stdout=call.stdout,
             stderr=call.stderr,
             returncode=call.returncode,
-            usage=dict(call.usage),
+            usage=call.raw_usage(),
         )
         if check and response.returncode != 0:
             raise engine.execution_error_cls(response)
@@ -101,15 +101,18 @@ def _run_engine(
 
 
 def _read_result(checkpoint_dir: Path) -> dict:
-    """Return the chapter's entry in the run report, or the report itself when it has none."""
+    """Return the chapter's entry in the run report, or the report itself when it is blocked or has none."""
     report_path = checkpoint_dir / "lean_run_report.json"
     if not report_path.is_file():
         return {}
     report = json.loads(report_path.read_text(encoding="utf-8"))
-    return report["chapters"][0] if report["chapters"] else report
+    # A blocked run explains itself only on the report; the chapter may still read "staged".
+    return report if report["status"] == "blocked" or not report["chapters"] else report["chapters"][0]
 
 
-def _unreplayable_reason(guard: _RealCallGuard, provider: ReplayProvider, raised: BaseException | None) -> str:
+def _unreplayable_reason(
+    guard: _RealCallGuard, provider: ReplayProvider, raised: BaseException | None, result: dict,
+) -> str:
     if guard.attempts:
         return "real_call_attempted"
     if provider.misses:
@@ -117,6 +120,8 @@ def _unreplayable_reason(guard: _RealCallGuard, provider: ReplayProvider, raised
         return f"prompt_mismatch:{first['stage']}#{first['call_index']}"
     if raised is not None:
         return f"engine_error:{type(raised).__name__}"
+    if result.get("status") == "blocked":
+        return f"engine_blocked:{result['error'].partition(':')[0]}"
     return ""
 
 
@@ -147,10 +152,10 @@ def replay_chapter(
         raised = _run_engine(
             engine, sandbox, argv, _replayed_run(engine, provider, outcome.served), guard, out_dir / "engine.log")
 
-        outcome.reason = _unreplayable_reason(guard, provider, raised)
+        result = _read_result(checkpoint_dir)
+        outcome.reason = _unreplayable_reason(guard, provider, raised, result)
         outcome.replayable = not outcome.reason
         outcome.unused_records = provider.unused()
-        result = _read_result(checkpoint_dir)
         outcome.status = result.get("status", "")
         error = f"{type(raised).__name__}: {raised}" if raised is not None else result.get("error", "")
         outcome.error = error.replace(str(sandbox.root), "<WS>")

@@ -4,11 +4,14 @@ import hashlib
 import json
 from pathlib import Path
 import tempfile
+from types import SimpleNamespace
 import unittest
 import uuid
 
 from novel_engine.replay.recorded import load_recorded_calls
 from novel_engine.replay.fake_provider import ReplayMiss, ReplayProvider
+from novel_pipeline.providers.trace import write_provider_trace
+from novel_pipeline.types import ProviderResponse
 
 
 FIRST = "2026-01-01T00:00:01+00:00"
@@ -94,6 +97,25 @@ class ReplayProviderTests(unittest.TestCase):
             json.dumps({"schema": "novel.provider-trace.v1", "stage": "refinement"}), encoding="utf-8")
         calls, skipped = load_recorded_calls(self.directory)
         self.assertEqual((len(calls), skipped), (1, 6))
+
+    def test_raw_usage_rebuilds_what_the_provider_reported(self):
+        shapes = {
+            "nested": {"usage": {"total_tokens": 7}, "id": "x", "finish_reason": "length"},
+            "flat": {"total_tokens": 7, "finish_reason": "length"},
+            "none": {},
+        }
+        for name, usage in shapes.items():
+            with self.subTest(name):
+                directory = self.directory / name
+                write_provider_trace(
+                    trace_dir=directory, request=SimpleNamespace(prompt="Q", stage="refinement"), usage=usage,
+                    response=ProviderResponse(provider="p", command=(), stdout="ok", stage="refinement"))
+                (call,), _ = load_recorded_calls(directory)
+                self.assertEqual(call.raw_usage(), usage)
+
+        _record(self.directory, stage="refinement", prompt="Q", stdout="ok", at=FIRST)  # has no provider_metadata
+        (call,), _ = load_recorded_calls(self.directory)
+        self.assertEqual((call.provider_metadata, call.raw_usage()), ({}, {}))
 
     def test_chapter_filter_keeps_only_that_chapter(self):
         _record(self.directory, stage="refinement", prompt="Q", stdout="one", at=FIRST, chapter="ch001")

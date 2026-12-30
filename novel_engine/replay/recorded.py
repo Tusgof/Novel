@@ -22,7 +22,15 @@ class RecordedCall:
     provider: str
     model: str
     usage: dict
+    provider_metadata: dict
     path: Path
+
+    def raw_usage(self) -> dict:
+        """Rebuild what the provider's usage file held before the trace writer split it."""
+        raw = dict(self.provider_metadata)
+        if self.usage and self.usage != self.provider_metadata:
+            raw["usage"] = self.usage
+        return raw
 
 
 def _read_call(path: Path) -> RecordedCall | None:
@@ -44,7 +52,7 @@ def _read_call(path: Path) -> RecordedCall | None:
     if not isinstance(returncode, int):
         return None
     chapter_id = context.get("chapter_id") if isinstance(context, dict) else None
-    usage = response.get("usage")
+    usage, provider_metadata = response.get("usage"), response.get("provider_metadata")
     return RecordedCall(
         stage=stage,
         prompt_sha256=prompt_sha256,
@@ -56,6 +64,7 @@ def _read_call(path: Path) -> RecordedCall | None:
         provider=str(event.get("provider") or ""),
         model=str(event.get("model") or ""),
         usage=usage if isinstance(usage, dict) else {},
+        provider_metadata=provider_metadata if isinstance(provider_metadata, dict) else {},
         path=path,
     )
 
