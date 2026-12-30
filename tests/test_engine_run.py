@@ -138,7 +138,11 @@ class RepairMetadataTests(unittest.TestCase):
         self.assertIn("\u0e40\u0e02\u0e32\u0e23\u0e39\u0e49\u0e14\u0e35\u0e27\u0e48\u0e32", repaired.refined_text)
         self.assertIn("\u0e09\u0e35\u0e40\u0e0b\u0e35\u0e48\u0e22\u0e2b\u0e23\u0e35\u0e48\u0e15\u0e32\u0e25\u0e07", repaired.refined_text)
         self.assertIn("\u0e09\u0e35\u0e40\u0e0b\u0e35\u0e48\u0e22\u0e22\u0e37\u0e19\u0e2d\u0e22\u0e39\u0e48", repaired.refined_text)
-        self.assertTrue(repaired.metadata["tdu_repairs"])
+        self.assertEqual(repaired.metadata["tdu_repairs"], [
+            {"source": source, "target": target, "count": "1"} for source, target in (
+                ("ฉีซี่ย", "ฉีเซี่ย"), ("ฮวาอีโม่", "หานอีโม่"), ("พวกเข่า", "พวกเขา"), ("พวกเรจะ", "พวกเราจะ"),
+                ("ค่อนก", "ค่อนข้าง"), ("เธจะ", "เธอจะ"), ("เข้ารู้ดีว่า", "เขารู้ดีว่า"),
+                ("ฉีเซี่ยี่ตาลง", "ฉีเซี่ยหรี่ตาลง"), ("ฉีเซี่ยืนอยู่", "ฉีเซี่ยยืนอยู่"))])
 
 
 class ChapterRunTests(RunTestCase):
@@ -527,32 +531,120 @@ class ProductionRunTests(RunTestCase):
                 provider_work.assert_not_called()
 
 
-class ExperimentModeTests(RunTestCase):
+class BothEnginesTestCase(RunTestCase):
+    """Run the invented chapters through the old engine or the new one."""
+
     maxDiff = None
 
     def setUp(self):
         super().setUp()
-        self.root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        # The same path for both engines: checkpoint hashes and reports include it.
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve() / "ws"
+        self.novel = self.root / NOVEL_FOLDER
 
-    def _run(self, engine_name: str) -> tuple[dict, dict[str, bytes]]:
-        """Run the invented chapters; return the report without its times and the other files outside the trace."""
+    def _new_workspace(self) -> None:
+        if self.root.exists():
+            shutil.rmtree(self.root)
+        write_fixture_novel(self.root)
+
+    def _run_engine(self, engine_name: str, *options: str, harvest: str = "[]") -> int:
         engine = load_engine(engine_name)
-        root = self.root / "ws"  # the same path for both engines: checkpoint hashes include it
-        if root.exists():
-            shutil.rmtree(root)
-        write_fixture_novel(root)
-        novel = root / NOVEL_FOLDER
-        experiment = novel / "04_Work/exp"
+        with patch.dict(os.environ), patch.object(engine.runner_cls, "run", scripted_run(engine, harvest=harvest)):
+            return engine.main(["--config", str(self.novel / ".system/config.yaml"), "--chapters", ",".join(CHAPTERS),
+                                "--run-id", "exp", *options])
+
+
+class ErrorPathTests(BothEnginesTestCase):
+    """Reach the error branches of a production run; both engines must end the same way."""
+
+    def _production(self, engine_name: str, *options: str, harvest: str = "[]") -> dict:
+        """Return the exit code and the report without what depends on the time of the run."""
+        code = self._run_engine(engine_name, *options, harvest=harvest)
+        report = json.loads((self.novel / "04_Work/_lean_runs/exp/lean_run_report.json").read_text(encoding="utf-8"))
+        del report["started_at"], report["finished_at"], report["metrics"]["provider_seconds"]
+        del report["sentinel"]  # its report files are named after the time
+        for chapter in report["chapters"]:
+            chapter.pop("sentinel", None)
+        return {"code": code, **report}
+
+    def _both(self, *, prepare=lambda: None, harvest: str = "[]") -> dict:
+        """Return the new engine's result after checking that the old one gives the same."""
+        results = []
+        for engine_name in ("novel_pipeline", "novel_engine"):
+            self._new_workspace()
+            prepare()
+            results.append(self._production(engine_name, harvest=harvest))
+        self.assertEqual(results[1], results[0])
+        return results[1]
+
+    def test_a_missing_sentinel_blocks_the_run_and_promotes_nothing(self):
+        script = self.root / "scripts/sentinel_quality_report.py"
+        result = self._both(prepare=script.unlink)
+        self.assertEqual((result["code"], result["status"]), (2, "blocked"))
+        self.assertEqual(result["error"], f"ProductionGateError: Shared Sentinel is missing: {script}")
+        self.assertEqual([chapter["status"] for chapter in result["chapters"]], ["staged", "quarantined"])
+        self.assertEqual(result["promoted_outputs"], [])
+        self.assertFalse((self.novel / "05_Output").exists())
+
+    def test_text_that_fails_the_formatting_check_is_quarantined(self):
+        with patch.dict(CHAPTERS["ch001"], thai=CHAPTERS["ch001"]["thai"] + "\n\nClaude"):
+            result = self._both()
+        self.assertEqual((result["code"], result["status"]), (0, "partial"))
+        self.assertEqual(result["quarantined_chapters"][0], {
+            "chapter_id": "ch001",
+            "error": "ChapterQualityError: Lean formatting validation failed for ch001: provider/meta marker: claude"})
+        self.assertEqual(result["promoted_outputs"], [])
+        self.assertFalse((self.novel / "04_Work/_lean_runs/exp/_staged_output/ch001").exists())
+
+    def test_a_malformed_term_harvest_answer_blocks_the_run(self):
+        for harvest, error in (("{}", "ValueError: term_harvest must return a JSON array"),
+                               ("no terms", "JSONDecodeError: Expecting value: line 1 column 1 (char 0)")):
+            with self.subTest(harvest):
+                result = self._both(harvest=harvest)
+                self.assertEqual((result["code"], result["status"], result["error"]), (2, "blocked", error))
+                self.assertEqual((result["chapters"], result["promoted_outputs"]), ([], []))
+        # Items that name no usable term are left out and the run goes on.
+        result = self._both(harvest=json.dumps(["x", {"original_term": "lantern"}, {"original_term": "absent",
+                                                                                 "observed_thai": "โคม"}]))
+        self.assertEqual((result["code"], result["chapters"][0]["glossary_proposed_count"]), (0, 0))
+
+    def test_an_unreadable_checkpoint_is_made_again(self):
+        stages = {"literal_checkpoint.json": "literal_translation", "refined_checkpoint.json": "refinement",
+                  "qa_checkpoint.json": "qa_judge", "formatted_checkpoint.json": "formatting",
+                  "glossary_review.json": "term_harvest"}
+        checkpoints = self.novel / "04_Work/_lean_runs/exp/ch001"
+        resumed = {}
+        for engine_name in ("novel_pipeline", "novel_engine"):
+            self._new_workspace()
+            self._production(engine_name)
+            for name, stage in stages.items():
+                before = (checkpoints / name).read_bytes()
+                (checkpoints / name).write_text("{", encoding="utf-8")
+                result = self._production(engine_name, "--resume")
+                resumed[engine_name, name] = result
+                with self.subTest(engine=engine_name, damaged=name):
+                    self.assertEqual(result["chapters"][0]["reused_stages"],
+                                     [other for other in stages.values() if other != stage])
+                    self.assertEqual((checkpoints / name).read_bytes(), before)
+        for name in stages:
+            self.assertEqual(resumed["novel_engine", name], resumed["novel_pipeline", name])
+
+
+class ExperimentModeTests(BothEnginesTestCase):
+    def _run(self, engine_name: str) -> tuple[dict, dict[str, bytes]]:
+        """Return the report without its times and the other files outside the trace."""
+        self._new_workspace()
+        experiment = self.novel / "04_Work/exp"
         harvest = json.dumps([
             {"original_term": "lantern", "observed_thai": "โคม", "confidence": "high", "evidence": "lit a lantern"},
             {"original_term": "river", "observed_thai": "แม่น้ำ", "confidence": "low"},
         ], ensure_ascii=False)
-        with patch.dict(os.environ), patch.object(engine.runner_cls, "run", scripted_run(engine, harvest=harvest)):
-            code = engine.main(["--config", str(novel / ".system/config.yaml"), "--chapters", ",".join(CHAPTERS),
-                                "--run-id", "exp", "--mode", "experiment", "--output-dir", str(experiment),
-                                "--trace-dir", str(experiment / "trace")])
+        code = self._run_engine(engine_name, "--mode", "experiment", "--output-dir", str(experiment),
+                                "--trace-dir", str(experiment / "trace"), harvest=harvest)
         self.assertEqual(code, 2)  # the second chapter fails QA, which stops an experiment
-        self.assertFalse((novel / "05_Output").exists())
+        self.assertFalse((self.novel / "05_Output").exists())
+        # Trace files are named by time and a random ID and hold times, so they never compare equal;
+        # the report's metrics count the calls they record.
         files = {path.relative_to(experiment).as_posix(): path.read_bytes()
                  for path in experiment.rglob("*") if path.is_file() and "trace" not in path.parts}
         report = json.loads(files.pop("lean_run_report.json"))

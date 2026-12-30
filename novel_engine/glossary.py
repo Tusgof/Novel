@@ -8,16 +8,6 @@ import yaml
 
 from novel_engine.types import GlossaryEntry
 
-FRONTMATTER_FIELDS = {
-    "type": "glossary-term",
-    "status": "proposed",
-    "aliases": [],
-    "related": [],
-    "source_language": "",
-    "description": "",
-    "notes": "",
-}
-
 
 def is_unambiguous_rejected_variant(variant: str, thai_term: str) -> bool:
     """Return whether plain substring matching can distinguish the variant."""

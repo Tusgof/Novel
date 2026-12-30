@@ -208,9 +208,9 @@ class EquivalenceTests(unittest.TestCase):
                 self.assertEqual([repair["type"] for repair in new[1]], expected)
 
     def test_blocks_match_the_old_engine(self):
-        chinese = "\n\n".join("船长走进了雾中的甲板，看见远处的灯火。" * 15 for _ in range(10))
+        chinese = "\n\n".join("船长走进了雾中的甲板，看见远处的灯火。" * 16 for _ in range(10))
         english = "\n\n".join("The keeper walked along the harbor wall at night. " * 10 for _ in range(17))
-        self.assertGreaterEqual(len(chinese), 2800)
+        self.assertGreaterEqual(len(chinese), 3000)
         self.assertGreaterEqual(len(english.split()), 1500)
 
         def source_json(text, **extra):

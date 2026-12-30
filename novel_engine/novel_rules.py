@@ -120,7 +120,7 @@ def normalize_hgd_chapter_title(chapter_id: str, source_title: str) -> str | Non
     thai_title = HGD_TITLE_MAP.get(raw_title)
     if not thai_title:
         return None
-    chapter_number = _chapter_number_from_id(chapter_id)
+    chapter_number = chapter_number_from_id(chapter_id)
     if chapter_number is None:
         return None
     return f"ตอนที่ {chapter_number} - {thai_title}{suffix}"
@@ -146,7 +146,7 @@ def write_hgd_title_sidecar(config: AppConfig, chapter_id: str, thai_title: str)
     )
 
 
-def _chapter_number_from_id(chapter_id: str) -> int | None:
+def chapter_number_from_id(chapter_id: str) -> int | None:
     match = re.fullmatch(r"ch(\d+)", chapter_id)
     if not match:
         return None

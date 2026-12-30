@@ -358,10 +358,6 @@ def _terminate_process_tree(process: subprocess.Popen[str]) -> None:
         pass
 
 
-def runner_for_provider(name: str, *, data: Mapping[str, Any] | None = None, base_dir: Path | None = None) -> ProviderRunner:
-    return ProviderRunner(build_provider_spec(name, data, base_dir=base_dir))
-
-
 __all__ = [
     "ProviderExecutionError",
     "ProviderOutputError",
@@ -370,5 +366,4 @@ __all__ = [
     "classify_provider_response",
     "default_provider_specs",
     "ensure_provider_response",
-    "runner_for_provider",
 ]

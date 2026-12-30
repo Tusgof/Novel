@@ -235,7 +235,3 @@ def main(argv: list[str] | None = None) -> int:
     # Workers inspect partial reports for recovery rather than treating a
     # nonzero quality result as an instruction to stop their entire work order.
     return 0 if status in {"complete", "partial"} else 2
-
-
-if __name__ == "__main__":
-    raise SystemExit(main())

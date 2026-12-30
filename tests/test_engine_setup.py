@@ -11,6 +11,7 @@ from unittest.mock import patch
 import yaml
 
 from novel_engine import preflight as new_preflight
+from novel_engine import project_setup
 from novel_engine.config import load_app_config
 from novel_engine.preflight import _source_readiness, build_preflight_summary
 from novel_engine.project_setup import initialize_novel_project
@@ -245,6 +246,21 @@ class NewNovelSetupTests(unittest.TestCase):
             )
             generated = yaml.safe_load(result["config_path"].read_text(encoding="utf-8"))
             self.assertEqual(generated["source"]["adapter"], "wetriedtls")
+
+    def test_a_missing_template_folder_is_an_error_before_anything_is_written(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        for folder in ("prompts", "00_Templates"):
+            templates = root / f"without-{folder}"
+            shutil.copytree(ROOT / "novel_engine/templates", templates)
+            shutil.rmtree(templates / folder)
+            target = root / "new"
+            with self.subTest(folder), patch.object(project_setup, "TEMPLATES_DIR", templates):
+                with self.assertRaises(FileNotFoundError) as caught:
+                    initialize_novel_project(
+                        template_config=load_app_config(ROOT / CONFIGS[0]), project_root=target,
+                        title="Demo", source_url="https://example.invalid/toc")
+                self.assertEqual(str(caught.exception), f"Engine template folder is missing: {templates / folder}")
+                self.assertFalse(target.exists())
 
     def test_new_novel_gets_the_engine_templates(self):
         templates = ROOT / "novel_engine/templates"

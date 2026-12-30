@@ -64,30 +64,34 @@ def read_title(novel_root: Path, chapter_id: str) -> str:
 
 class TitleToolTests(unittest.TestCase):
     def setUp(self):
-        self.enterContext(contextlib.redirect_stdout(io.StringIO()))  # the tool prints a summary
         root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
         self.old_ws = write_workspace(root / "old")
         self.new_ws = write_workspace(root / "new")
 
     def run_tool(self, module, load, runner_cls, response_cls, novel_root, answers):
-        """Return the requests sent and how the run ended."""
-        requests = []
+        """Return the requests sent, how the run ended and what it printed, with the workspace masked."""
+        requests, printed = [], io.StringIO()
+
+        def outcome(*result):
+            return requests, result, printed.getvalue().replace(str(novel_root), "<root>")
 
         def answer(runner, request, **retry):
-            requests.append((request.stage, request.provider, request.model, request.timeout_seconds, retry, request.prompt))
+            requests.append((request.stage, request.provider, request.model, request.timeout_seconds, retry,
+                             str(request.cwd).replace(str(novel_root), "<root>"), request.prompt))
             titles = [{"chapter_id": chapter_id, "thai_title": title}
                       for chapter_id, title in answers[request.stage].items()]
             return response_cls(provider=runner.spec.name, command=("fixture",), model=request.model,
                                 stage=request.stage, stdout=json.dumps({"titles": titles}, ensure_ascii=False))
 
-        with patch.object(runner_cls, "run_with_retry", answer), patch.object(module, "datetime") as clock:
+        with patch.object(runner_cls, "run_with_retry", answer), patch.object(module, "datetime") as clock, \
+                contextlib.redirect_stdout(printed):
             clock.now.return_value = FIXED_TIME
             try:
                 module.translate_chapter_titles(
                     config=load(novel_root / ".system/config.yaml"), chapter_ids=list(SOURCE_TITLES), run_id="fixture-run")
             except Exception as error:
-                return requests, ("error", type(error).__name__, str(error))
-        return requests, ("ok",)
+                return outcome("error", type(error).__name__, str(error))
+        return outcome("ok")
 
     def run_both(self, answers):
         old = self.run_tool(load_old_script(), old_load, OldRunner, OldResponse, self.old_ws, answers)
@@ -95,12 +99,15 @@ class TitleToolTests(unittest.TestCase):
         return old, new
 
     def test_new_tool_matches_the_old_script(self):
-        (old_requests, old_outcome), (new_requests, new_outcome) = self.run_both(ANSWERS)
+        (old_requests, old_outcome, old_printed), (new_requests, new_outcome, new_printed) = self.run_both(ANSWERS)
         self.assertEqual(old_outcome, ("ok",))
         self.assertEqual(new_outcome, old_outcome)
         self.assertEqual([request[0] for request in old_requests], ["literal_translation", "refinement"])
         self.assertIn(TERM[1], old_requests[0][-1])
         self.assertEqual(new_requests, old_requests)
+        self.assertEqual([request[-2] for request in new_requests], ["<root>", "<root>"])
+        self.assertEqual(new_printed, old_printed)
+        self.assertEqual(new_printed, "Translated titles: 3\nReport: <root>/06_Logs/title_translation_last.json\n")
         for chapter_id in SOURCE_TITLES:
             self.assertEqual(json.loads(read_title(self.old_ws, chapter_id))["thai_title"], REFINED_TITLES[chapter_id])
             self.assertEqual(read_title(self.new_ws, chapter_id), read_title(self.old_ws, chapter_id))
@@ -110,11 +117,12 @@ class TitleToolTests(unittest.TestCase):
 
     def test_answer_that_drops_an_approved_term_fails_the_same_way(self):
         answers = {**ANSWERS, "refinement": {**REFINED_TITLES, "ch002": "บทที่ 2: ตะเกียง"}}
-        (old_requests, old_outcome), (new_requests, new_outcome) = self.run_both(answers)
+        (old_requests, old_outcome, old_printed), (new_requests, new_outcome, new_printed) = self.run_both(answers)
         self.assertEqual(old_outcome[:2], ("error", "ValueError"))
         self.assertIn("violates glossary", old_outcome[2])
         self.assertEqual(new_outcome, old_outcome)
         self.assertEqual(new_requests, old_requests)
+        self.assertEqual((new_printed, old_printed), ("", ""))
         for novel_root in (self.old_ws, self.new_ws):
             self.assertEqual(list(novel_root.glob("04_Work/*/title.json")), [])
 

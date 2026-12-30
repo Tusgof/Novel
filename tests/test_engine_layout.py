@@ -16,6 +16,16 @@ from novel_engine.paths import find_repo_root
 from tests.support import ROOT
 
 
+def span(path: Path, node: ast.stmt) -> set[tuple[Path, int]]:
+    """Return the (path, line) places the statement covers."""
+    return {(path, number) for number in range(node.lineno, node.end_lineno + 1)}
+
+
+def assigned_names(node: ast.stmt) -> list[str]:
+    targets = node.targets if isinstance(node, ast.Assign) else [node.target] if isinstance(node, ast.AnnAssign) else []
+    return [target.id for target in targets if isinstance(target, ast.Name)]
+
+
 class LayoutTests(unittest.TestCase):
     def setUp(self):
         temporary = tempfile.TemporaryDirectory()
@@ -49,10 +59,11 @@ class LayoutTests(unittest.TestCase):
     def test_no_unreferenced_top_level_names(self):
         # scripts/opencode_provider_shim.py will call the two provider helpers
         allowed = {"main", "_run_provider_process", "redact_secrets"}
+        allowed |= {"AppPaths", "load_workspace_config"}  # aliases ported from the old engine, kept so far
         engine = ROOT / "novel_engine"
         mentions = defaultdict(set)  # word -> the (path, line) places that contain it
         definitions = defaultdict(set)  # top-level name -> the places its definitions cover
-        exported = set()  # the places every __all__ covers
+        listed = set()  # the places every __all__ and every import covers: naming is not using
         for path in [*engine.rglob("*.py"), *(ROOT / "tests").rglob("*.py")]:
             text = path.read_text(encoding="utf-8")
             for number, line in enumerate(text.splitlines(), start=1):
@@ -60,25 +71,44 @@ class LayoutTests(unittest.TestCase):
                     mentions[word].add((path, number))
             if not path.is_relative_to(engine):
                 continue
-            for node in ast.parse(text).body:
-                span = {(path, number) for number in range(node.lineno, node.end_lineno + 1)}
-                if isinstance(node, ast.Assign) and any(
-                        isinstance(target, ast.Name) and target.id == "__all__" for target in node.targets):
-                    exported |= span
-                elif (isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))
-                        and not path.is_relative_to(engine / "replay")):
-                    definitions[node.name] |= span
-        self.assertIn("run_chapter", definitions)
+            tree = ast.parse(text)
+            for node in ast.walk(tree):
+                if isinstance(node, (ast.Import, ast.ImportFrom)):
+                    listed |= span(path, node)
+            for node in tree.body:
+                names = assigned_names(node)
+                if names == ["__all__"]:
+                    listed |= span(path, node)
+                    continue
+                if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                    names = [node.name]
+                if not path.is_relative_to(engine / "replay"):
+                    for name in names:
+                        definitions[name] |= span(path, node)
+        self.assertLessEqual({"run_chapter", "TEMPLATES_DIR"}, definitions.keys())
 
         # A mention inside an unused definition is no use either, so repeat until nothing changes.
         unused: set[str] = set()
-        ignored = set(exported)
+        ignored = set(listed)
         while found := {name for name in definitions.keys() - unused - allowed
                         if not mentions[name] - definitions[name] - ignored}:
             unused |= found
             for name in found:
                 ignored |= definitions[name]
         self.assertEqual(unused, set())
+
+    def test_no_unused_imports(self):
+        for path in (ROOT / "novel_engine").rglob("*.py"):
+            tree = ast.parse(path.read_text(encoding="utf-8"))
+            used = {node.id for node in ast.walk(tree) if isinstance(node, ast.Name)}
+            for node in tree.body:
+                if assigned_names(node) == ["__all__"]:
+                    used |= set(ast.literal_eval(node.value))
+            for node in ast.walk(tree):
+                if isinstance(node, ast.Import) or isinstance(node, ast.ImportFrom) and node.module != "__future__":
+                    for alias in node.names:
+                        name = (alias.asname or alias.name).partition(".")[0]
+                        self.assertIn(name, used, f"{path}: {name} is imported and not used")
 
     def test_find_repo_root_supports_both_layouts(self):
         (self.root / "scripts").mkdir()

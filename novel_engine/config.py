@@ -139,7 +139,8 @@ def resolve_provider_command(
             continue
         local_candidate = (novel_root / candidate).resolve()
         shared_candidate = (workspace_root / candidate).resolve()
-        # The only deliberate difference from the old resolver: "../scripts/" always means the shared folder.
+        # "../scripts/" always means the repository's shared folder. Taken from a novel under
+        # novels/<slug> it would point at novels/scripts, which does not exist.
         if candidate.parts[:2] == ("..", "scripts"):
             shared_candidate = find_repo_root(novel_root).joinpath(*candidate.parts[1:]).resolve()
         local_is_novel = local_candidate.exists() and novel_root.resolve() in local_candidate.parents

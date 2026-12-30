@@ -3,7 +3,6 @@ from novel_engine.providers.base import (
     ProviderRunner,
     build_provider_spec,
     default_provider_specs,
-    runner_for_provider,
 )
 from novel_engine.types import ProviderRequest, ProviderResponse, ProviderSpec
 
@@ -15,5 +14,4 @@ __all__ = [
     "ProviderSpec",
     "build_provider_spec",
     "default_provider_specs",
-    "runner_for_provider",
 ]

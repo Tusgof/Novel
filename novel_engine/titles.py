@@ -9,7 +9,7 @@ from pathlib import Path
 from novel_engine.artifacts import chapter_dir
 from novel_engine.glossary import load_glossary_index, select_non_overlapping_glossary_entries
 from novel_engine.novel_rules import (
-    _chapter_number_from_id,
+    chapter_number_from_id,
     looks_like_hgd_english_title,
     looks_like_irs_english_title,
     normalize_hgd_chapter_title,
@@ -72,7 +72,7 @@ def resolve_chapter_output_title(
             "Run scripts/translate_chapter_titles.py for this range before final assembly."
         )
 
-    chapter_number = _chapter_number_from_title(source_title) or _chapter_number_from_id(chapter_id)
+    chapter_number = _chapter_number_from_title(source_title) or chapter_number_from_id(chapter_id)
     if chapter_number is not None:
         return f"บทที่ {chapter_number}"
     return chapter_id

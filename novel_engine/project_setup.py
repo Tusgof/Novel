@@ -176,8 +176,6 @@ def render_research_profile_yaml(profile: ResearchProfile) -> str:
 
 
 def _copy_tree(src: Path, dest: Path) -> None:
-    if not src.exists():
-        return
     if dest.exists():
         shutil.rmtree(dest)
     shutil.copytree(src, dest)
@@ -226,6 +224,11 @@ def initialize_novel_project(
         raise ValueError("title cannot be empty.")
     if not source_url.strip():
         raise ValueError("source_url cannot be empty.")
+
+    template_folders = [TEMPLATES_DIR / name for name in ("prompts", "00_Templates")]
+    for folder in template_folders:  # checked before anything is written
+        if not folder.is_dir():
+            raise FileNotFoundError(f"Engine template folder is missing: {folder}")
 
     target_root = Path(project_root).expanduser().resolve()
     if target_root.exists():
@@ -300,8 +303,8 @@ def initialize_novel_project(
         "do not inherit another novel's character or pronoun policy.\n",
     )
 
-    _copy_tree(TEMPLATES_DIR / "prompts", target_root / "prompts")
-    _copy_tree(TEMPLATES_DIR / "00_Templates", target_root / "00_Templates")
+    for folder in template_folders:
+        _copy_tree(folder, target_root / folder.name)
 
     for relative_dir in (
         "01_Glossary",
