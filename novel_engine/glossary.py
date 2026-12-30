@@ -6,8 +6,7 @@ from typing import Iterable
 
 import yaml
 
-from novel_engine.files import atomic_write_text
-from novel_engine.types import GlossaryEntry, TermSuggestion
+from novel_engine.types import GlossaryEntry
 
 FRONTMATTER_FIELDS = {
     "type": "glossary-term",
@@ -82,11 +81,6 @@ def select_non_overlapping_glossary_entries(
     return selected
 
 
-def slugify_term(term: str) -> str:
-    sanitized = re.sub(r'[\\/:*?"<>|]', "_", term.strip())
-    return sanitized or "untitled-term"
-
-
 def load_glossary_index(glossary_dir: Path) -> dict[str, GlossaryEntry]:
     glossary_dir.mkdir(parents=True, exist_ok=True)
     index: dict[str, GlossaryEntry] = {}
@@ -122,67 +116,3 @@ def parse_glossary_note(path: Path) -> GlossaryEntry | None:
         notes=body.strip(),
         metadata={"path": str(path.resolve())},
     )
-
-
-def write_glossary_note(
-    *,
-    template_text: str,
-    glossary_dir: Path,
-    entry: GlossaryEntry,
-    first_seen_chapter: str,
-    first_seen_block: str,
-) -> Path:
-    body = template_text
-    replacements = {
-        "type: glossary-term": "type: glossary-term",
-        "original_term:": f"original_term: {entry.original_term}",
-        "thai_term:": f"thai_term: {entry.thai_term}" if entry.thai_term else "thai_term:",
-        "status: proposed": f"status: {entry.status}",
-        "aliases: []": f"aliases: {list(entry.aliases)}",
-        "rejected_variants: []": f"rejected_variants: {list(entry.rejected_variants)}",
-        "source_language:": f"source_language: {entry.source_language}",
-        "category:": f"category: {entry.category}",
-        "description:": f"description: {entry.description}",
-        "related: []": f"related: {list(entry.related)}",
-        "first_seen_chapter:": f"first_seen_chapter: {first_seen_chapter}",
-        "first_seen_block:": f"first_seen_block: {first_seen_block}",
-        "approval_notes:": f"approval_notes: {entry.description}",
-    }
-    for original, replacement in replacements.items():
-        body = body.replace(original, replacement, 1)
-    path = glossary_dir / f"{slugify_term(entry.original_term)}.md"
-    atomic_write_text(path, body)
-    return path
-
-
-def choose_option_interactively(suggestion: TermSuggestion) -> str | None:
-    print()
-    print(f"New term: {suggestion.original_term}")
-    print(f"Category: {suggestion.category}")
-    if suggestion.context:
-        print(f"Context: {suggestion.context[0]}")
-    if suggestion.rationale:
-        print(f"Summary: {suggestion.rationale}")
-
-    for index, option in enumerate(suggestion.options, start=1):
-        rationale = suggestion.rationales[index - 1] if index - 1 < len(suggestion.rationales) else ""
-        print(f"{index}. {option}")
-        if rationale:
-            print(f"   Note: {rationale}")
-
-    print("4. Enter a custom translation")
-    print("r. Reject as non-glossary noise")
-
-    while True:
-        choice = input("Choose translation [1-4, r]: ").strip().lower()
-        if choice in {"1", "2", "3"}:
-            return suggestion.options[int(choice) - 1]
-        if choice == "4":
-            custom = input("Custom translation: ").strip()
-            if custom:
-                return custom
-            print("Custom translation cannot be empty.")
-            continue
-        if choice == "r":
-            return None
-        print("Invalid choice. Please enter 1, 2, 3, 4, or r.")

@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import ast
+from collections import Counter
 import json
 from pathlib import Path
+import re
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -42,6 +45,20 @@ class LayoutTests(unittest.TestCase):
             text = path.read_text(encoding="utf-8")
             for novel_id in novel_ids:
                 self.assertNotIn(novel_id, text, f"{path}: {novel_id}")
+
+    def test_no_unreferenced_top_level_names(self):
+        engine = ROOT / "novel_engine"
+        texts = {path: path.read_text(encoding="utf-8")
+                 for folder in (engine, ROOT / "tests") for path in folder.rglob("*.py")}
+        words = Counter(word for text in texts.values() for word in re.findall(r"\w+", text))
+        defined = {node.name for path, text in texts.items()
+                   if path.is_relative_to(engine) and not path.is_relative_to(engine / "replay")
+                   for node in ast.parse(text).body
+                   if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))}
+        self.assertIn("run_chapter", defined)
+        unreferenced = {name for name in defined if words[name] == 1}
+        # scripts/opencode_provider_shim.py will call the two provider helpers
+        self.assertEqual(unreferenced - {"main", "_run_provider_process", "redact_secrets"}, set())
 
     def test_find_repo_root_supports_both_layouts(self):
         (self.root / "scripts").mkdir()
