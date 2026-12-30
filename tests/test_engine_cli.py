@@ -313,6 +313,7 @@ class PortedCliTests(unittest.TestCase):
 
     def test_cli_rejects_stop_after_without_range(self):
         """--stop-after without --range returns error."""
+        # The new engine refuses --stop-after with --range too.
         args = Mock(
             chapter_range="", stop_after="glossary-scan", chapter_id=None, adapter="", style_profile=None,
             run_id="batch-ch004-ch008-v2", force=False, input_file=None, text=None, title="")
