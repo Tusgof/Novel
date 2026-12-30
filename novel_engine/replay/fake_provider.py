@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections import defaultdict, deque
+from collections.abc import Callable
 import hashlib
 
 from novel_engine.replay.recorded import RecordedCall
@@ -28,9 +29,13 @@ class ReplayProvider:
     The first miss ends the replay: every later call misses too, because the
     engine may catch the error and carry on through a fallback route.
     ``call_index`` is the zero-based position among all calls asked so far.
+
+    ``normalize`` is applied to each prompt before hashing. The trace writer
+    hashes prompts after redacting secrets, so pass the same redaction here.
     """
 
-    def __init__(self, calls: list[RecordedCall]) -> None:
+    def __init__(self, calls: list[RecordedCall], *, normalize: Callable[[str], str] | None = None) -> None:
+        self._normalize = normalize
         self._queues: dict[tuple[str, str], deque[RecordedCall]] = defaultdict(deque)
         for call in calls:
             self._queues[call.stage, call.prompt_sha256].append(call)
@@ -38,6 +43,8 @@ class ReplayProvider:
         self.misses: list[dict] = []
 
     def answer(self, *, stage: str, prompt: str) -> RecordedCall:
+        if self._normalize is not None:
+            prompt = self._normalize(prompt)
         prompt_sha256 = hashlib.sha256(prompt.encode("utf-8")).hexdigest()
         queue = self._queues.get((stage, prompt_sha256))
         if self.misses or not queue:

@@ -70,6 +70,15 @@ class ReplayProviderTests(unittest.TestCase):
         self.assertEqual(caught.exception.prompt_sha256, calls[0].prompt_sha256)
         self.assertEqual(ReplayProvider(calls).answer(stage="refinement", prompt="คำถาม").stdout, "ok")
 
+    def test_normalize_is_applied_before_hashing(self):
+        _record(self.directory, stage="refinement", prompt="the ring-bearer <REDACTED>", stdout="ok", at=FIRST)
+        calls, _ = load_recorded_calls(self.directory)
+        provider = ReplayProvider(calls, normalize=lambda text: text.replace("stood", "<REDACTED>"))
+        self.assertEqual(provider.answer(stage="refinement", prompt="the ring-bearer stood"), calls[0])
+        self.assertEqual(provider.served, [{"stage": "refinement", "prompt_sha256": calls[0].prompt_sha256}])
+        with self.assertRaises(ReplayMiss):
+            ReplayProvider(calls).answer(stage="refinement", prompt="the ring-bearer stood")
+
     def test_broken_and_foreign_files_are_skipped_and_counted(self):
         (self.directory / "broken.json").write_text("{", encoding="utf-8")
         (self.directory / "foreign.json").write_text(json.dumps({"schema": "other.v1"}), encoding="utf-8")
