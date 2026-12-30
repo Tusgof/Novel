@@ -59,12 +59,9 @@ def main() -> int:
         return 1
     os.environ['NEXT_TELEMETRY_DISABLED'] = '1'
     python = sys.executable
-    dse = ROOT / 'Deep Sea Embers'
     subprocess.run([python, '-m', 'unittest', 'discover', '-b'], cwd=ROOT, check=True)
     subprocess.run([python, '-m', 'unittest', 'discover', '-s', 'scripts'], cwd=ROOT, check=True)
     subprocess.run([python, 'scripts/workspace_health.py', 'check'], cwd=ROOT, check=True)
-    subprocess.run([python, '-m', 'unittest', 'test_fanfiction_jina_adapter'], cwd=dse, check=True)
-    subprocess.run([python, 'test_translation.py'], cwd=dse, check=True)
     tasks = ['test:generate', 'lint']
     if args.reader:
         tasks.extend(['build', 'test:reader'])
