@@ -575,18 +575,6 @@ class GlossaryEntry(JsonSerializable):
 
 
 @dataclass(slots=True)
-class TermSuggestion(JsonSerializable):
-    original_term: str
-    category: str
-    context: tuple[str, ...] = ()
-    options: tuple[str, ...] = ()
-    rationales: tuple[str, ...] = ()
-    rationale: str = ""
-    provider: str = ""
-    metadata: dict[str, Any] = field(default_factory=dict)
-
-
-@dataclass(slots=True)
 class ChapterSource(JsonSerializable):
     novel_id: str
     chapter_id: str
@@ -909,45 +897,6 @@ class QAReport(JsonSerializable):
 
 
 @dataclass(slots=True)
-class RunRecord(JsonSerializable):
-    run_id: str
-    block_id: str
-    stage: str
-    status: str
-    created_at: str = ""
-    provider: str = ""
-    input_hash: str = ""
-    output_hash: str = ""
-    metadata: dict[str, Any] = field(default_factory=dict)
-
-    @classmethod
-    def new(
-        cls,
-        *,
-        run_id: str,
-        block_id: str,
-        stage: str,
-        status: str,
-        provider: str = "",
-        input_hash: str = "",
-        output_hash: str = "",
-        metadata: Mapping[str, Any] | None = None,
-        created_at: str | None = None,
-    ) -> RunRecord:
-        return cls(
-            run_id=run_id,
-            block_id=block_id,
-            stage=stage,
-            status=status,
-            created_at=created_at or utc_now_iso(),
-            provider=provider,
-            input_hash=input_hash,
-            output_hash=output_hash,
-            metadata={str(key): value for key, value in dict(metadata or {}).items()},
-        )
-
-
-@dataclass(slots=True)
 class AppConfig(JsonSerializable):
     config_path: Path
     workspace: WorkspacePaths
@@ -1117,12 +1066,10 @@ __all__ = [
     "QAReport",
     "QAFinding",
     "RefinedDraft",
-    "RunRecord",
     "ResearchProfile",
     "SourceConfig",
     "StageRouting",
     "StyleProfile",
-    "TermSuggestion",
     "TextBlock",
     "AppPaths",
     "WorkspacePaths",

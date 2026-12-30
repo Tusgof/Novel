@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import ast
-from collections import Counter
+from collections import defaultdict
 import json
 from pathlib import Path
 import re
@@ -47,18 +47,38 @@ class LayoutTests(unittest.TestCase):
                 self.assertNotIn(novel_id, text, f"{path}: {novel_id}")
 
     def test_no_unreferenced_top_level_names(self):
-        engine = ROOT / "novel_engine"
-        texts = {path: path.read_text(encoding="utf-8")
-                 for folder in (engine, ROOT / "tests") for path in folder.rglob("*.py")}
-        words = Counter(word for text in texts.values() for word in re.findall(r"\w+", text))
-        defined = {node.name for path, text in texts.items()
-                   if path.is_relative_to(engine) and not path.is_relative_to(engine / "replay")
-                   for node in ast.parse(text).body
-                   if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))}
-        self.assertIn("run_chapter", defined)
-        unreferenced = {name for name in defined if words[name] == 1}
         # scripts/opencode_provider_shim.py will call the two provider helpers
-        self.assertEqual(unreferenced - {"main", "_run_provider_process", "redact_secrets"}, set())
+        allowed = {"main", "_run_provider_process", "redact_secrets"}
+        engine = ROOT / "novel_engine"
+        mentions = defaultdict(set)  # word -> the (path, line) places that contain it
+        definitions = defaultdict(set)  # top-level name -> the places its definitions cover
+        exported = set()  # the places every __all__ covers
+        for path in [*engine.rglob("*.py"), *(ROOT / "tests").rglob("*.py")]:
+            text = path.read_text(encoding="utf-8")
+            for number, line in enumerate(text.splitlines(), start=1):
+                for word in re.findall(r"\w+", line):
+                    mentions[word].add((path, number))
+            if not path.is_relative_to(engine):
+                continue
+            for node in ast.parse(text).body:
+                span = {(path, number) for number in range(node.lineno, node.end_lineno + 1)}
+                if isinstance(node, ast.Assign) and any(
+                        isinstance(target, ast.Name) and target.id == "__all__" for target in node.targets):
+                    exported |= span
+                elif (isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))
+                        and not path.is_relative_to(engine / "replay")):
+                    definitions[node.name] |= span
+        self.assertIn("run_chapter", definitions)
+
+        # A mention inside an unused definition is no use either, so repeat until nothing changes.
+        unused: set[str] = set()
+        ignored = set(exported)
+        while found := {name for name in definitions.keys() - unused - allowed
+                        if not mentions[name] - definitions[name] - ignored}:
+            unused |= found
+            for name in found:
+                ignored |= definitions[name]
+        self.assertEqual(unused, set())
 
     def test_find_repo_root_supports_both_layouts(self):
         (self.root / "scripts").mkdir()
