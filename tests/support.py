@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import os
 from pathlib import Path
 
@@ -29,3 +30,9 @@ def snapshot(root: Path, *, skip: Path | None = None) -> dict[str, tuple[int, in
             stat = path.lstat()
             files[path.relative_to(root).as_posix()] = (stat.st_size, stat.st_mtime_ns)
     return files
+
+
+def tree_digest(root: Path) -> dict[str, str]:
+    """Return the SHA-256 of every file under root."""
+    return {path.relative_to(root).as_posix(): hashlib.sha256(path.read_bytes()).hexdigest()
+            for path in root.rglob("*") if path.is_file()}
