@@ -10,7 +10,8 @@ import tempfile
 
 from novel_engine.replay.engines import EngineHandle, load_engine
 from novel_engine.replay.reference import (
-    COMPARED_KEYS, ID_KEYS, RunReplayer, discover, folder_inside, read_entry, read_json, write_json)
+    COMPARED_KEYS, ID_KEYS, RunReplayer, discover, folder_inside, read_entry, read_json, stored_ids,
+    write_json)
 from novel_engine.replay.runs import RecordedRun
 from novel_engine.replay.sandbox import has_inputs
 
@@ -22,9 +23,17 @@ class SameEngineError(ValueError):
     """The candidate is the only engine the reference set was built with."""
 
 
+def _read_json(path: Path) -> object:
+    """Return the file's content, or None when there is no usable one, whatever the reason."""
+    try:
+        return read_json(path)
+    except OSError:
+        return None
+
+
 def _listed_chapters(reference_dir: Path) -> list[dict] | None:
     """Return the IDs of the chapters the summary calls replayable, or None when it is missing or unreadable."""
-    summary = read_json(reference_dir / "summary.json")
+    summary = _read_json(reference_dir / "summary.json")
     entries = summary.get("chapters") if isinstance(summary, dict) else None
     if not isinstance(entries, list) or not all(
             isinstance(entry, dict) and isinstance(entry.get("replayable"), bool)
@@ -39,9 +48,8 @@ def _unlisted_chapters(reference_dir: Path, listed: list[dict]) -> list[dict]:
     Leaves out those that say they are not replayable; an unreadable one may have been.
     """
     unlisted = []
-    for path in sorted(reference_dir.glob("*/*/*/chapter.json")):
-        ids = dict(zip(ID_KEYS, path.parent.relative_to(reference_dir).parts))
-        stored = read_json(path)
+    for ids in stored_ids(reference_dir):
+        stored = _read_json(reference_dir.joinpath(*ids.values()) / "chapter.json")
         if ids not in listed and not (isinstance(stored, dict) and stored.get("replayable") is False):
             unlisted.append(ids)
     return unlisted
@@ -53,7 +61,7 @@ def _reference_engines(reference_dir: Path, chapters: list[dict]) -> list[str]:
     for ids in chapters:
         try:
             entry = read_entry(folder_inside(reference_dir, *ids.values()), ids)
-        except ValueError:  # an unsafe ID, or a link
+        except (OSError, ValueError):  # not readable, an unsafe ID, or a link
             continue
         if entry is not None and entry["replayable"]:
             engines.add(entry["engine"])
@@ -78,6 +86,9 @@ def _compare_chapter(
     """Return the keys that differ, with the exception type when the harness failed."""
     try:
         _remove_old_result(candidate_dir, ids)
+    except ValueError as exc:  # an unsafe ID, or a link
+        return _harness_error(type(exc).__name__)
+    try:
         chapter_dir = folder_inside(reference_dir, *ids.values())
         reference = read_entry(chapter_dir, ids)
         # An outcome that is not replayable proves nothing: the candidate may fail the same way.
@@ -85,7 +96,7 @@ def _compare_chapter(
             return {"keys": ["reference_missing"]}
         if not has_inputs(chapter_dir / "inputs"):
             return {"keys": ["inputs_missing"]}
-    except ValueError as exc:  # an unsafe ID, or a link
+    except (OSError, ValueError) as exc:  # not readable, or a link
         return _harness_error(type(exc).__name__)
     if run is None:  # the recording this chapter came from is gone
         return {"keys": ["run_missing"]}

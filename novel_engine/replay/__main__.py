@@ -30,7 +30,11 @@ def _build_reference(args: argparse.Namespace, out_root: Path) -> int:
     for key in ("replayable_chapters", "replayable_novels", "replayable_quarantined"):
         print(f"{key}: {summary[key]}")
     print(f"unreplayable_by_reason: {json.dumps(summary['unreplayable_by_reason'])}")
+    for key in (reference.KEPT_AFTER_FAILURE, reference.NOT_STORED):
+        print(f"{key}: {summary[key]}")
     print(f"gate: not met ({'; '.join(unmet)})" if unmet else "gate: met")
+    if args.replace and summary[reference.KEPT_AFTER_FAILURE]:
+        return 5
     return 3 if unmet else 0
 
 
@@ -73,11 +77,13 @@ def main(argv: list[str] | None = None) -> int:
         help="default: <data-root>/04_Work/replay; inside a Git checkout it must be ignored by Git")
 
     build = commands.add_parser(
-        "build-reference", parents=[shared], help="replay the recorded runs; exit code 3 when the gate is not met")
+        "build-reference", parents=[shared],
+        help="replay the recorded runs; exit code 3 when the gate is not met, 5 when --replace kept an old entry")
     build.add_argument("--tracked-at", choices=reference.TRACKED_AT, default="auto")
     build.add_argument("--novel", action="append", metavar="ID", help="attempt only this novel; repeatable")
     build.add_argument(
-        "--replace", action="store_true", help="also rebuild the replayable entries, which are kept otherwise")
+        "--replace", action="store_true",
+        help="also rebuild the good entries; each is replaced only by a new replayable result")
     build.set_defaults(handler=_build_reference)
 
     check = commands.add_parser(

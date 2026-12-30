@@ -116,18 +116,27 @@ def store_inputs(sandbox: Sandbox, inputs_dir: Path) -> None:
 def has_inputs(inputs_dir: Path) -> bool:
     """Return whether the folder holds the stored files of a novel.
 
-    Raises ValueError when it is, or holds, anything but real files and folders.
+    Raises ValueError when it is, or holds, anything but real files and folders, and OSError
+    when it is there but cannot be read.
     """
-    if not inputs_dir.is_symlink() and not inputs_dir.is_dir():
+    def refuse(error: OSError) -> None:
+        raise error
+
+    try:
+        mode = inputs_dir.lstat().st_mode
+    except FileNotFoundError:
+        return False
+    if not stat.S_ISLNK(mode) and not stat.S_ISDIR(mode):
         return False
     paths = [inputs_dir]
-    for folder, names, filenames in os.walk(inputs_dir):
+    for folder, names, filenames in os.walk(inputs_dir, onerror=refuse):
         paths += [Path(folder, name) for name in names + filenames]
     for path in paths:
         mode = path.lstat().st_mode
         if not (stat.S_ISDIR(mode) or stat.S_ISREG(mode)):
             raise ValueError(f"Not a real file or folder: {path}")
-    return any(path.is_file() for path in inputs_dir.glob("*/.system/config.yaml"))
+    return any(path.relative_to(inputs_dir).parts[1:] == (".system", "config.yaml") and path.is_file()
+               for path in paths[1:])
 
 
 def restore_sandbox(*, inputs_dir: Path, code_root: Path, novel_folder: str, dest: Path, inputs: str) -> Sandbox:

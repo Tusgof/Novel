@@ -48,6 +48,9 @@ class ReferenceTests(unittest.TestCase):
             self._build(*args, **kwargs)
         return errors.getvalue()
 
+    def _summary(self):
+        return json.loads((self.out / "reference/summary.json").read_text(encoding="utf-8"))
+
     def _crosscheck(self):
         return crosscheck(data_root=self.data_root, out_root=self.out)
 
@@ -178,7 +181,154 @@ class ReferenceTests(unittest.TestCase):
                 self.assertEqual(errors.count("harness_error:OSError"), 2)
                 self.assertEqual(errors.count("the stored entry was kept"), 2)
                 self.assertEqual(self._stored(), before)
-                self.assertEqual(json.loads((self.out / "reference/summary.json").read_text(encoding="utf-8")), first)
+                self.assertEqual(json.loads((self.out / "reference/summary.json").read_text(encoding="utf-8")),
+                                 {**first, "kept_after_failure": 2})
+
+    def test_a_result_that_is_not_replayable_never_costs_a_good_entry(self):
+        first = self._build()
+        before = self._stored()
+
+        def without_sentinel(**kwargs):
+            (kwargs["sandbox"].root / "scripts/sentinel_quality_report.py").unlink()
+            return replay_chapter(**kwargs)
+
+        def blocked():  # ch002 never gets as far as the Sentinel, so it is replaced
+            with patch.object(reference, "replay_chapter", without_sentinel):
+                return self._build_errors(replace=True)
+
+        def no_trace():
+            shutil.rmtree(self.run_dir / "trace")
+            return self._build_errors(replace=True)
+
+        ids = f"{self.fixture.novel_id} {self.fixture.run_id}"
+        for reason, damage, chapter_ids in (("engine_blocked:ProductionGateError", blocked, ["ch001"]),
+                                            ("no_trace_folder", no_trace, ["ch001", "ch002"])):
+            with self.subTest(reason):
+                errors = damage()
+                self.assertEqual(errors, "".join(
+                    f"{ids} {chapter_id}: {reason}; the stored entry was kept\n" for chapter_id in chapter_ids))
+                for chapter_id in chapter_ids:
+                    for stored, now in zip(before, self._stored()):
+                        self.assertEqual({path: value for path, value in now.items() if path.startswith(chapter_id)},
+                                         {path: value for path, value in stored.items() if path.startswith(chapter_id)})
+                self.assertEqual(self._summary(), {**first, "kept_after_failure": len(chapter_ids)})
+            before = self._stored()
+
+    def _interrupt_the_swap(self, failure):
+        """Rebuild while neither the new entry nor the old one can be put in place."""
+        original = Path.rename
+
+        def fail_into_place(path, target):
+            if Path(target) == self.reference / "ch001":
+                raise failure
+            return original(path, target)
+
+        errors = io.StringIO()
+        with patch.object(Path, "rename", fail_into_place), redirect_stderr(errors):
+            if isinstance(failure, OSError):
+                self._build(replace=True)
+            else:
+                with self.assertRaises(KeyboardInterrupt):
+                    self._build(replace=True)
+        return errors.getvalue()
+
+    def test_a_swap_that_cannot_be_undone_leaves_the_old_entry_aside_until_the_next_build(self):
+        aside = self.reference / ".replaced/ch001"
+        first = self._build()
+        for failure in (OSError("disk"), KeyboardInterrupt()):
+            before = tree_digest(self.reference / "ch001"), snapshot(self.reference / "ch001")
+            with self.subTest(type(failure).__name__):
+                errors = self._interrupt_the_swap(failure)
+                self.assertIn(str(aside), errors)
+                self.assertFalse((self.reference / "ch001").exists())
+                self.assertEqual((tree_digest(aside), snapshot(aside)), before)
+                if isinstance(failure, OSError):
+                    summary = self._summary()
+                    self.assertEqual([item["chapter_id"] for item in summary["chapters"]], ["ch002"])
+                    self.assertEqual(summary["kept_after_failure"], 1)
+                    self.assertEqual(self._crosscheck()["matched"], 1)
+                shutil.move(self.run_dir / "trace", self.tmp / "trace")  # nothing could be replayed again
+                self.assertIn("put back", self._build_errors(novels=[]))
+                shutil.move(self.tmp / "trace", self.run_dir / "trace")
+                self.assertEqual((tree_digest(self.reference / "ch001"), snapshot(self.reference / "ch001")), before)
+                self.assertFalse(aside.parent.exists())
+                self.assertEqual(self._summary(), first)
+
+    def test_an_entry_left_aside_yields_only_to_a_good_one(self):
+        self._build()
+        entry, aside = self.reference / "ch001", self.reference / ".replaced/ch001"
+        old = tree_digest(entry)
+        for case, expected in (("a good entry", None), ("not a good entry", old)):
+            with self.subTest(case):
+                shutil.copytree(entry, aside)
+                (entry / "engine.log").write_text("newer", encoding="utf-8")
+                newer = tree_digest(entry)
+                if expected:
+                    (entry / "chapter.json").write_text("{", encoding="utf-8")
+                    (aside / "engine.log").write_text("aside", encoding="utf-8")
+                    expected = tree_digest(aside)
+                self._build_errors()
+                self.assertEqual(tree_digest(entry), expected or newer)
+                self.assertFalse(aside.parent.exists())
+
+    def test_a_link_among_the_entries_left_aside_is_left_alone(self):
+        self._build()
+        outside = self.tmp / "outside"
+        shutil.move(self.reference / "ch001", outside / "ch001")
+        before = snapshot(outside)
+        aside = self.reference / ".replaced"
+        aside.symlink_to(outside, target_is_directory=True)
+        self.assertIn(str(aside / "ch001"), self._build_errors())
+        self.assertEqual(snapshot(outside), before)
+
+    def test_an_entry_that_cannot_be_read_is_left_alone(self):
+        self._build()
+        before = self._stored()
+        entry = self.reference / "ch001"
+        for path in (entry / "chapter.json", entry, entry / "inputs", entry / "inputs" / self.fixture.novel_folder):
+            for replace in (False, True):
+                with self.subTest(path=path.name, replace=replace):
+                    mode = path.stat().st_mode
+                    path.chmod(0)
+                    try:
+                        with patch.object(reference, "replay_chapter", wraps=replay_chapter) as replay:
+                            errors = self._build_errors(replace=replace)
+                        summary = self._summary()
+                    finally:
+                        path.chmod(mode)
+                    self.assertNotIn("ch001", [call.kwargs["chapter_id"] for call in replay.call_args_list])
+                    self.assertIn("ch001: the stored entry cannot be read (PermissionError); left alone\n", errors)
+                    self.assertIn("ch001", self._by_id(summary))
+                    self.assertEqual({key: value for key, value in tree_digest(self.reference).items()
+                                      if key.startswith("ch001/")},
+                                     {key: value for key, value in before[0].items() if key.startswith("ch001/")})
+
+    def test_the_cli_reports_what_this_build_kept_or_could_not_store(self):
+        arguments = ["build-reference", "--data-root", str(self.data_root), "--tracked-at", "worktree"]
+
+        def run(*options):
+            printed = io.StringIO()
+            with redirect_stdout(printed), redirect_stderr(io.StringIO()), \
+                    patch.object(reference, "GATE", {"replayable_chapters": 1}):
+                return main([*arguments, *options]), printed.getvalue()
+
+        code, printed = run("--replace")
+        self.assertEqual(code, 0)
+        self.assertIn("kept_after_failure: 0\nnot_stored: 0\n", printed)
+        self._edit_report(chapters=[{"chapter_id": "..", "status": "promoted"},
+                                    {"chapter_id": "ch002", "status": "quarantined"}])
+        for options in ((), ("--replace",)):  # what cannot be stored does not change the exit code
+            code, printed = run(*options)
+            self.assertEqual(code, 0)
+            self.assertIn("kept_after_failure: 0\nnot_stored: 1\n", printed)
+        shutil.rmtree(self.run_dir / "trace")
+        code, printed = run("--replace")
+        self.assertEqual(code, 5)
+        self.assertIn("kept_after_failure: 1\nnot_stored: 1\n", printed)
+        self.assertEqual(run()[0], 0)
+        with patch.object(reference, "GATE", {"replayable_chapters": 9}):
+            with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+                self.assertEqual((main([*arguments, "--replace"]), main(arguments)), (5, 3))
 
     def test_an_entry_that_cannot_be_put_in_place_leaves_the_old_one(self):
         self._build()
@@ -451,9 +601,11 @@ class ReferenceTests(unittest.TestCase):
         replay.assert_not_called()
         self.assertEqual(self._stored(), before)
 
-        by_id = self._by_id(self._build(replace=True))
-        self.assertEqual((by_id["ch001"]["replayable"], by_id["ch002"]["replayable"]), (False, True))
-        self.assertFalse((self.reference / "ch001/inputs").exists())
+        summary = self._build(replace=True)
+        self.assertEqual((summary["replayable_chapters"], summary["kept_after_failure"]), (2, 1))
+        self.assertEqual(tree_digest(self.reference / "ch001/inputs"),
+                         {path.removeprefix("ch001/inputs/"): digest for path, digest in before[0].items()
+                          if path.startswith("ch001/inputs/")})
         self.assertIn(f"{self.fixture.novel_folder}/01_Glossary/lantern.md",
                       tree_digest(self.reference / "ch002/inputs"))
 

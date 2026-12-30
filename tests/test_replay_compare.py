@@ -154,7 +154,8 @@ class CompareTests(unittest.TestCase):
     def test_without_a_replayable_chapter_an_earlier_verdict_is_replaced(self):
         self.assertEqual(self._main()[0], 0)
         shutil.rmtree(self.run_dir / "trace")
-        self._build(replace=True)
+        shutil.rmtree(self.reference)  # a good entry would be kept
+        self._build()
         self.assertEqual(self._main(), (4, "engine: novel_engine\nreference engines: none\n"
                                            "compared: 0\nmatched: 0\nmismatches: 0\n"))
         self.assertEqual(self._compare(), {"engine": "novel_engine", "reference_engines": [],
@@ -292,10 +293,27 @@ class CompareTests(unittest.TestCase):
                 self.assertFalse((self.candidate / "ch001").exists())
                 self.assertEqual(summary["matched"], 1)
 
+    def test_a_reference_entry_that_cannot_be_read_is_a_mismatch(self):
+        entry = self.reference / "ch001"
+        expected = [self._mismatch("ch001", ["harness_error"], error_type="PermissionError")]
+        for path in (entry / "chapter.json", entry / "inputs" / self.fixture.novel_folder):
+            mode = path.stat().st_mode
+            path.chmod(0)
+            self.addCleanup(path.chmod, mode)
+            with self.subTest(path.name):
+                self.assertEqual(self._compare()["mismatches"], expected)
+            path.chmod(mode)
+
+    def test_an_entry_left_aside_is_not_compared(self):
+        aside = self.reference / ".replaced"
+        shutil.copytree(self.reference / "ch001", aside / "ch001")
+        self.assertEqual(self._compare()["mismatches"], [])
+
     def test_the_same_failure_on_both_sides_is_not_a_match(self):
         shutil.rmtree(self.run_dir / "trace")
         listed = (self.out / "reference/summary.json").read_text(encoding="utf-8")
-        self._build(replace=True)
+        shutil.rmtree(self.reference)  # a good entry would be kept
+        self._build()
         # As if the summary were older than the entries.
         (self.out / "reference/summary.json").write_text(listed, encoding="utf-8")
         mismatches = self._compare(expected=2)["mismatches"]  # the files hold none, the summary lists two

@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 from collections import Counter
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager, suppress
 import hashlib
 import json
+import os
 from pathlib import Path
 import re
 import shutil
@@ -23,6 +25,10 @@ TRACKED_AT = ("auto", "worktree", "run-date")
 GATE = {"replayable_chapters": 20, "replayable_novels": 3, "replayable_quarantined": 1}  # the least accepted
 # Reasons that other tracked files cannot change.
 FINAL_REASONS = ("no_trace_folder", "no_trace_records", "real_call_attempted")
+# What became of a chapter, as counted in the summary of the build.
+KEPT_AFTER_FAILURE = "kept_after_failure"  # its good entry stays, because the new result is not replayable
+NOT_STORED = "not_stored"  # there is no safe place for its entry
+ASIDE = ".replaced"  # beside the entries of a run; holds an old entry while a new one takes its place
 ID_KEYS = ("novel_id", "run_id", "chapter_id")
 COMPARED_KEYS = ("replayable", "reason", "served", "staged_sha256", "status", "error", "sentinel_counts")
 
@@ -42,10 +48,13 @@ def folder_inside(root: Path, *names: str) -> Path:
 
 
 def read_json(path: Path) -> object:
-    """Return the file's content, or None when it is missing or not JSON."""
+    """Return the file's content, or None when it is missing or not JSON.
+
+    Raises any other OSError: a file that cannot be read for the moment is not missing.
+    """
     try:
         return json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):  # ValueError covers both bad JSON and bad UTF-8
+    except (FileNotFoundError, ValueError):  # ValueError covers both bad JSON and bad UTF-8
         return None
 
 
@@ -143,17 +152,34 @@ class RunReplayer:
         return first
 
     def _store(self, files: Path, target: Path) -> None:
-        """Put the folder in place of an older one, which is back if that fails or is interrupted."""
+        """Put the folder in place of an older one, which is back if that fails or is interrupted.
+
+        The older one waits beside its place, not in the work folder, so that it outlives this
+        build if it cannot be put back; ``settle_aside`` does that later.
+        """
         target.parent.mkdir(parents=True, exist_ok=True)
-        replaced = Path(tempfile.mkdtemp(dir=self.work_dir)) / "replaced"
+        if not target.exists():
+            files.rename(target)
+            return
+        trash = Path(tempfile.mkdtemp(dir=self.work_dir)) / "replaced"
+        aside = _aside(target)
+        aside.parent.mkdir(exist_ok=True)
+        if aside.resolve() != aside or aside.exists():
+            raise ValueError(f"No free place to put the old entry aside: {aside}")
         try:
-            if target.exists():
-                target.rename(replaced)
+            target.rename(aside)
             files.rename(target)
         except BaseException:
-            if replaced.exists() and not target.exists():
-                replaced.rename(target)
+            with suppress(OSError):  # the first failure is the one to report
+                if aside.exists() and not target.exists():
+                    aside.rename(target)
             raise
+        else:
+            with suppress(OSError):  # the new entry is in place; the next build removes the old one
+                aside.rename(trash)
+        finally:
+            with suppress(OSError):  # not empty
+                aside.parent.rmdir()
 
     def _store_failure(self, outcome: ChapterOutcome, target: Path) -> None:
         files = Path(tempfile.mkdtemp(dir=self.work_dir)) / "out"
@@ -161,36 +187,50 @@ class RunReplayer:
         write_json(files / "chapter.json", outcome.to_dict())
         self._store(files, target)
 
-    def replay(self, chapter_id: str, *, results_dir: Path, tracked_at: str) -> ChapterOutcome:
+    def replay(self, chapter_id: str, *, results_dir: Path, tracked_at: str, replace: bool) -> str:
         """Replay the chapter from the data root's files, picked by ``tracked_at``, one of TRACKED_AT.
 
-        A harness failure is stored like any other outcome, but never in place of a good entry.
-        Failures are also named on stderr, because one that is not stored leaves no other trace.
+        A good entry is attempted only with ``replace``, and only a replayable result takes its
+        place. An entry that is not good gives way to any outcome, a harness failure included.
+
+        Returns KEPT_AFTER_FAILURE, NOT_STORED, or "" for anything else. What the stored entry
+        does not show is named on stderr, without the text of the error.
         """
         ids = dict(zip(ID_KEYS, (self.run.novel_id, self.run.run_id, chapter_id)))
-        note = ""
+        name = " ".join(ids.values())
         try:
             target = folder_inside(results_dir, *ids.values())
         except ValueError as exc:  # an unsafe name, or a link: there is no safe place to store anything
-            outcome, note = self._failure(chapter_id, exc), "; not stored"
-        else:
+            print(f"{name}: {self._failure(chapter_id, exc).reason}; not stored", file=sys.stderr)
+            return NOT_STORED
+        if not settle_aside(target, ids, self.work_dir):
+            return ""
+        try:
+            good = is_good_entry(target, ids)
+        except OSError as exc:
+            print(f"{name}: the stored entry cannot be read ({type(exc).__name__}); left alone", file=sys.stderr)
+            return ""
+        if good and not replace:
+            return ""
+
+        try:
+            outcome, files = self._best_attempt(chapter_id, tracked_at)
+            if files is not None and (outcome.replayable or not good):
+                self._store(files, target)
+        except Exception as exc:
+            outcome, files = self._failure(chapter_id, exc), None
+        note, result = "", ""
+        if good and not outcome.replayable:
+            settle_aside(target, ids, self.work_dir)  # in case the swap could not be undone at once
+            note, result = "; the stored entry was kept", KEPT_AFTER_FAILURE
+        elif files is None:
             try:
-                outcome, files = self._best_attempt(chapter_id, tracked_at)
-                if files is not None:
-                    self._store(files, target)
-            except Exception as exc:
-                outcome, files = self._failure(chapter_id, exc), None
-            if files is None:
-                if _is_good_entry(results_dir, ids):
-                    note = "; the stored entry was kept"
-                else:
-                    try:
-                        self._store_failure(outcome, target)
-                    except Exception:
-                        note = "; not stored"
-        if outcome.reason.startswith("harness_error:"):
-            print(f"{' '.join(ids.values())}: {outcome.reason}{note}", file=sys.stderr)
-        return outcome
+                self._store_failure(outcome, target)
+            except Exception:
+                note, result = "; not stored", NOT_STORED
+        if result or outcome.reason.startswith("harness_error:"):
+            print(f"{name}: {outcome.reason}{note}", file=sys.stderr)
+        return result
 
     def replay_stored(self, chapter_id: str, *, results_dir: Path, inputs_dir: Path, inputs: str) -> ChapterOutcome:
         """Replay the chapter from the inputs a reference entry stores; ``inputs`` says where they came from.
@@ -212,14 +252,82 @@ class RunReplayer:
         return outcome
 
 
-def _is_good_entry(reference_dir: Path, ids: dict) -> bool:
-    """Return whether the reference holds a replayable entry that a comparison can use."""
+def is_good_entry(chapter_dir: Path, ids: dict) -> bool:
+    """Return whether the folder holds a replayable entry that a comparison can use.
+
+    Raises OSError when that cannot be told, because the entry is there and cannot be read.
+    """
+    entry = read_entry(chapter_dir, ids)
     try:
-        chapter_dir = folder_inside(reference_dir, *ids.values())
-        entry = read_entry(chapter_dir, ids)
         return entry is not None and entry["replayable"] and has_inputs(chapter_dir / "inputs")
-    except ValueError:  # an unsafe name, or a link
+    except ValueError:  # a link
         return False
+
+
+def _aside(target: Path) -> Path:
+    """Return where an entry waits while another takes its place.
+
+    It is one folder deeper than the entries, so nothing that lists them finds it, and no
+    chapter can have the name of the folder between.
+    """
+    return target.parent / ASIDE / target.name
+
+
+def settle_aside(target: Path, ids: dict, work_dir: Path) -> bool:
+    """Put back the entry an earlier build left aside, or remove it when a good one has its place.
+
+    Returns whether nothing is left aside. An entry that cannot be read, or that is reached
+    through a link, is left alone.
+    """
+    aside = _aside(target)
+    try:
+        if not os.path.lexists(aside):
+            return True
+        if aside.resolve() != aside:
+            raise ValueError(f"Folder is reached through a link: {aside}")
+        trash = Path(tempfile.mkdtemp(dir=work_dir)) / "replaced"
+        aside_is_good = is_good_entry(aside, ids)
+        if is_good_entry(target, ids) or target.exists() and not aside_is_good:
+            aside.rename(trash)
+        else:
+            if target.exists():
+                target.rename(trash)
+            aside.rename(target)
+            print(f"{' '.join(ids.values())}: put back the entry left at {aside}", file=sys.stderr)
+        with suppress(OSError):  # not empty
+            aside.parent.rmdir()
+    except (OSError, ValueError) as exc:
+        print(f"{' '.join(ids.values())}: cannot settle the entry left aside ({type(exc).__name__}); "
+              "left alone", file=sys.stderr)
+        return False
+    return True
+
+
+def _entries_aside(reference_dir: Path) -> list[Path]:
+    return sorted(reference_dir.glob(f"*/*/{ASIDE}/*"))
+
+
+def _settle_all_aside(reference_dir: Path, work_dir: Path) -> None:
+    for aside in _entries_aside(reference_dir):
+        ids = dict(zip(ID_KEYS, (*aside.parent.parent.relative_to(reference_dir).parts, aside.name)))
+        with suppress(ValueError):  # an unsafe name, or a link; the build ends by naming what is left
+            settle_aside(folder_inside(reference_dir, *ids.values()), ids, work_dir)
+
+
+def stored_ids(reference_dir: Path) -> list[dict]:
+    """Return the IDs of every chapter that has a chapter.json, even one that cannot be read."""
+    found = []
+    for chapter_dir in sorted(reference_dir.glob("*/*/*")):
+        if chapter_dir.name == ASIDE:
+            continue
+        try:
+            (chapter_dir / "chapter.json").lstat()
+        except (FileNotFoundError, NotADirectoryError):
+            continue
+        except OSError:  # it cannot even be looked for
+            pass
+        found.append(dict(zip(ID_KEYS, chapter_dir.relative_to(reference_dir).parts)))
+    return found
 
 
 def _stored_outcomes(reference_dir: Path) -> list[dict]:
@@ -228,11 +336,10 @@ def _stored_outcomes(reference_dir: Path) -> list[dict]:
     One that cannot be read is listed as not replayable, so that it is not lost from sight.
     """
     outcomes = []
-    for path in sorted(reference_dir.glob("*/*/*/chapter.json")):
-        ids = dict(zip(ID_KEYS, path.parent.relative_to(reference_dir).parts))
+    for ids in stored_ids(reference_dir):
         try:
             entry = read_entry(folder_inside(reference_dir, *ids.values()), ids)
-        except ValueError:  # an unsafe name, or a link
+        except (OSError, ValueError):  # not readable, an unsafe name, or a link
             entry = None
         outcomes.append(entry or ChapterOutcome(**ids, engine="", inputs="", reason="entry_unreadable").to_dict())
     return outcomes
@@ -276,6 +383,15 @@ def discover(data_root: Path) -> list[RecordedRun]:
     return discover_runs(data_root, _registry_path(data_root))
 
 
+@contextmanager
+def _work_folder(work_root: Path) -> Iterator[Path]:
+    work_dir = Path(tempfile.mkdtemp(dir=work_root))
+    try:
+        yield work_dir
+    finally:
+        shutil.rmtree(work_dir)
+
+
 def build_reference(
     *,
     data_root: Path,
@@ -288,7 +404,9 @@ def build_reference(
 ) -> dict:
     """Replay the recorded chapters and return the summary written to ``<out_root>/reference``.
 
-    Replayable entries that hold their inputs are kept as they are, unless ``replace`` is set.
+    Good entries, which are replayable and hold their inputs, are kept as they are, unless
+    ``replace`` is set and the new result is replayable too. The summary counts, for this build
+    only, the good entries that a failed attempt left in place and the chapters not stored.
     ``novels`` limits what is attempted. The summary always lists every stored chapter. It is
     removed first and written last, so a build that was stopped leaves none. The result of an
     earlier crosscheck is removed as well.
@@ -309,21 +427,24 @@ def build_reference(
         folder.mkdir(parents=True, exist_ok=True)
     for path in (summary_path, reference_dir / "crosscheck.json"):
         path.unlink(missing_ok=True)
-    for run in discover(data_root):
-        if novels is not None and run.novel_id not in novels:
-            continue
-        work_dir = Path(tempfile.mkdtemp(dir=work_root))
-        try:
-            replayer = RunReplayer(
-                engine=engine, data_root=data_root, code_root=code_root, run=run, work_dir=work_dir)
-            for chapter in run.chapters:
-                ids = dict(zip(ID_KEYS, (run.novel_id, run.run_id, chapter["chapter_id"])))
-                if not replace and _is_good_entry(reference_dir, ids):
-                    continue
-                replayer.replay(ids["chapter_id"], results_dir=reference_dir, tracked_at=tracked_at)
-        finally:
-            shutil.rmtree(work_dir)
-    summary = _summarize(_stored_outcomes(reference_dir))
+    results: Counter[str] = Counter()
+    try:
+        with _work_folder(work_root) as work_dir:
+            _settle_all_aside(reference_dir, work_dir)
+        for run in discover(data_root):
+            if novels is not None and run.novel_id not in novels:
+                continue
+            with _work_folder(work_root) as work_dir:
+                replayer = RunReplayer(
+                    engine=engine, data_root=data_root, code_root=code_root, run=run, work_dir=work_dir)
+                for chapter in run.chapters:
+                    results[replayer.replay(
+                        chapter["chapter_id"], results_dir=reference_dir, tracked_at=tracked_at, replace=replace)] += 1
+    finally:
+        for aside in _entries_aside(reference_dir):
+            print(f"an earlier entry is still at {aside}; the next build tries again to settle it", file=sys.stderr)
+    summary = {**_summarize(_stored_outcomes(reference_dir)),
+               **{key: results[key] for key in (KEPT_AFTER_FAILURE, NOT_STORED)}}
     write_json(summary_path, summary)
     return summary
 
