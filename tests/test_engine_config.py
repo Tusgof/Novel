@@ -1,4 +1,4 @@
-"""Check that the new engine loads every novel's settings as the old one does."""
+"""Check that the engine loads every novel's settings."""
 
 from __future__ import annotations
 
@@ -9,10 +9,8 @@ import shutil
 import tempfile
 import unittest
 
-from novel_engine import config as new_config
 from novel_engine.config import ConfigError, load_app_config, resolve_provider_command
 from novel_engine.types import ProviderSpec, StageRouting
-from novel_pipeline import config as old_config
 from tests.support import CONFIGS, ROOT
 
 
@@ -113,10 +111,15 @@ class ConfigTests(unittest.TestCase):
             self.assertEqual(provider.prompt_transport, "stdin")
             self.assertEqual(provider.working_dir, config.workspace.root)
 
-    def test_new_and_old_loaders_agree_for_every_registered_novel(self):
-        for relative in CONFIGS:
-            self.assertEqual(new_config.load_app_config(ROOT / relative).to_dict(),
-                             old_config.load_app_config(ROOT / relative).to_dict(), relative)
+    def test_every_registered_novel_loads(self):
+        registry = json.loads((ROOT / "00_Config/novel_registry.json").read_text(encoding="utf-8"))
+        folders = [novel["folder"] for novel in registry["novels"]]
+        self.assertLessEqual({relative.split("/")[0] for relative in CONFIGS}, set(folders))
+        for novel in registry["novels"]:
+            with self.subTest(novel=novel["slug"]):
+                config = load_app_config(ROOT / novel["folder"] / ".system/config.yaml")
+                self.assertEqual((config.novel_id, config.workspace.root), (novel["slug"], ROOT / novel["folder"]))
+                self.assertTrue(config.to_dict()["providers"])
 
     def test_novel_under_novels_folder_resolves_shared_helper(self):
         novel = ROOT / "One Hit Kill Swordmaster"

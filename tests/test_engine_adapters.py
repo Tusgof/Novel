@@ -22,9 +22,7 @@ from novel_engine.adapters.wntl_markdown import WntlMarkdownAdapter
 from novel_engine.adapters.xszj import XszjAdapter, strip_site_footer
 from novel_engine.fetch import _derive_title_from_body_if_generic
 from novel_engine.types import ChapterMeta, SourceConfig
-from novel_pipeline import adapters as old_adapters
-from novel_pipeline.stages import fetch as old_fetch
-from novel_pipeline.types import ChapterMeta as OldChapterMeta
+from tests.support import PinnedTestCase
 
 
 def _bubble(pid: int) -> str:
@@ -619,35 +617,33 @@ class SamplePageTests(unittest.TestCase):
             ), f"Error message missing expected phrase: {error_msg}"
 
 
-class EngineComparisonTests(unittest.TestCase):
+class OldEngineValueTests(PinnedTestCase):
     def test_every_old_adapter_name_is_registered(self):
-        self.assertEqual(sorted(new_adapters._ADAPTER_REGISTRY), sorted(old_adapters._ADAPTER_REGISTRY))
+        self.assert_pinned([("names", sorted(new_adapters._ADAPTER_REGISTRY))])
 
     def test_fetch_builds_the_same_manifest_and_source_as_the_old_engine(self):
-        results = []
-        for fetch, meta_type in ((old_fetch, OldChapterMeta), (new_fetch, ChapterMeta)):
-            with tempfile.TemporaryDirectory() as temporary:
-                raw = Path(temporary)
-                manifest = [meta_type(index=index, chapter_id=f"ch{index:03}", title=f"Chapter {index}",
-                                      url=f"https://example.invalid/{index}", source_id=str(index),
-                                      metadata={"site_chapter": index + 1}) for index in (1, 2)]
-                adapter = SimpleNamespace(build_manifest=lambda: manifest,
-                                          fetch_chapter_text=lambda meta: "Chapter 1: Arrival\r\n\r\n\r\nStory.  ")
-                config = SimpleNamespace(workspace=SimpleNamespace(raw=raw), novel_id="demo", source_language="en")
-                fetch.load_or_build_manifest(config=config, adapter=adapter)
-                cached = fetch.load_or_build_manifest(config=config, adapter=SimpleNamespace())
-                self.assertEqual(cached, manifest)
-                meta = fetch.resolve_chapter_meta(cached, "ch002")
-                self.assertEqual(meta.chapter_id, "ch001")  # the site's own number wins over the list position
-                with self.assertRaises(ValueError) as missing:
-                    fetch.resolve_chapter_meta(cached, "ch009")
-                fetch.run_fetch_stage(config=config, chapter_id="ch002", title="", adapter=adapter, chapter_meta=meta)
-                written = {path.relative_to(raw).as_posix(): json.loads(path.read_text(encoding="utf-8"))
-                           for path in raw.rglob("*.json")}
-                results.append((written, str(missing.exception)))
-        self.assertEqual(sorted(results[0][0]), ["ch002/source.json", "manifest.json"])
-        self.assertEqual(results[0][0]["ch002/source.json"]["title"], "Chapter 1: Arrival")
-        self.assertEqual(results[1], results[0])
+        with tempfile.TemporaryDirectory() as temporary:
+            raw = Path(temporary)
+            manifest = [ChapterMeta(index=index, chapter_id=f"ch{index:03}", title=f"Chapter {index}",
+                                    url=f"https://example.invalid/{index}", source_id=str(index),
+                                    metadata={"site_chapter": index + 1}) for index in (1, 2)]
+            adapter = SimpleNamespace(build_manifest=lambda: manifest,
+                                      fetch_chapter_text=lambda meta: "Chapter 1: Arrival\r\n\r\n\r\nStory.  ")
+            config = SimpleNamespace(workspace=SimpleNamespace(raw=raw), novel_id="demo", source_language="en")
+            new_fetch.load_or_build_manifest(config=config, adapter=adapter)
+            cached = new_fetch.load_or_build_manifest(config=config, adapter=SimpleNamespace())
+            self.assertEqual(cached, manifest)
+            meta = new_fetch.resolve_chapter_meta(cached, "ch002")
+            self.assertEqual(meta.chapter_id, "ch001")  # the site's own number wins over the list position
+            with self.assertRaises(ValueError) as missing:
+                new_fetch.resolve_chapter_meta(cached, "ch009")
+            new_fetch.run_fetch_stage(config=config, chapter_id="ch002", title="", adapter=adapter, chapter_meta=meta)
+            written = {path.relative_to(raw).as_posix(): json.loads(path.read_text(encoding="utf-8"))
+                       for path in raw.rglob("*.json")}
+        self.assertEqual(sorted(written), ["ch002/source.json", "manifest.json"])
+        self.assertEqual(written["ch002/source.json"]["title"], "Chapter 1: Arrival")
+        self.assert_pinned([*written.items(), ("missing chapter", str(missing.exception))],
+                           {str(raw.resolve()): "<ROOT>", str(raw): "<ROOT>"})
 
 
 if __name__ == "__main__":

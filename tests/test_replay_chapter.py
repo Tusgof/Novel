@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections import Counter
 import os
 from pathlib import Path
 import shutil
@@ -10,14 +11,15 @@ import time
 import unittest
 from unittest.mock import patch
 
+from novel_engine import config as engine_config
 from novel_engine.replay.chapter_replay import replay_chapter
 from novel_engine.replay.engines import load_engine
 from novel_engine.replay.fake_provider import ReplayProvider
 from novel_engine.replay.sandbox import build_sandbox, commit_before
 from novel_pipeline import lean
 from novel_pipeline.config import load_app_config
-from tests.replay_fixture import build_recorded_fixture, write_glossary_term
-from tests.support import CONFIGS, ROOT, snapshot
+from tests.replay_fixture import NOVEL_FOLDER, build_recorded_fixture, write_glossary_term
+from tests.support import CONFIGS, PinnedTestCase, ROOT, routed_models, snapshot
 
 
 class TemporaryDirectoryTestCase(unittest.TestCase):
@@ -229,33 +231,45 @@ class ChapterReplayTests(TemporaryDirectoryTestCase):
         self.assertNotIn(str(self.tmp), outcome.error)
 
 
-class NewEngineReplayTests(TemporaryDirectoryTestCase):
-    def _replay(self, engine_name, fixture, chapter_id, name):
-        dest = self.tmp / name / engine_name / chapter_id
+class NewEngineReplayTests(TemporaryDirectoryTestCase, PinnedTestCase):
+    def _replay(self, engine, fixture, chapter_id, name):
+        dest = self.tmp / name / chapter_id
         sandbox = build_sandbox(data_root=fixture.data_root, code_root=ROOT, novel_folder=fixture.novel_folder,
                                 chapter_ids=[chapter_id], dest=dest / "ws")
         trace_dir = fixture.data_root / fixture.novel_folder / "04_Work/_lean_runs" / fixture.run_id / "trace"
-        return replay_chapter(engine=load_engine(engine_name), sandbox=sandbox, trace_dir=trace_dir,
+        return replay_chapter(engine=engine, sandbox=sandbox, trace_dir=trace_dir,
                               run_id=fixture.run_id, chapter_id=chapter_id, novel_id=fixture.novel_id,
                               out_dir=dest / "out").to_dict()
 
     def test_new_engine_matches_the_old_engine_on_the_synthetic_run(self):
+        engine = load_engine("novel_engine")
+        config = engine_config.load_app_config(ROOT / NOVEL_FOLDER / ".system/config.yaml")
+        cases = []
         for name, truncated_stage in (("plain", None), ("retried", "refinement")):
-            fixture = build_recorded_fixture(
-                self.tmp / name / "data", load_engine("novel_pipeline"), truncated_stage=truncated_stage)
+            fixture = build_recorded_fixture(self.tmp / name / "data", engine, truncated_stage=truncated_stage)
             statuses = {}
             for chapter_id in fixture.chapter_ids:
-                old = self._replay("novel_pipeline", fixture, chapter_id, name)
-                new = self._replay("novel_engine", fixture, chapter_id, name)
-                for key in ("replayable", "reason", "status", "error", "sentinel_counts", "served", "staged_sha256",
-                            "unused_records"):
-                    self.assertEqual(new[key], old[key], f"{name} {chapter_id}: {key}")
-                self.assertTrue(new["replayable"], new["reason"])
-                self.assertTrue(new["served"])
-                self.assertEqual(new["unused_records"], 0)
-                self.assertEqual(bool(new["staged_sha256"]), new["status"] == "promoted")
-                statuses[chapter_id] = new["status"]
+                outcome = self._replay(engine, fixture, chapter_id, name)
+                self.assertTrue(outcome["replayable"], outcome["reason"])
+                self.assertTrue(outcome["served"])
+                self.assertEqual(outcome["unused_records"], 0)
+                self.assertEqual(bool(outcome["staged_sha256"]), outcome["status"] == "promoted")
+                statuses[chapter_id] = outcome["status"]
+                asked = Counter()
+                for item in outcome["served"]:
+                    # The novel's settings decide the model and its voice is in the refinement prompt, so neither
+                    # is pinned. A replayable outcome already means that every prompt was the recorded one.
+                    stage = item["stage"]
+                    routes = routed_models(config, {"term_harvest": "term_extraction"}.get(stage, stage))
+                    self.assertEqual(item.pop("model"), routes[asked[stage]])
+                    asked[stage] += 1
+                    if stage == "refinement":
+                        self.assertTrue(item.pop("prompt_sha256"))
+                cases.append((f"{name} {chapter_id}", {key: outcome[key] for key in (
+                    "replayable", "reason", "status", "error", "sentinel_counts", "served", "staged_sha256",
+                    "unused_records")}))
             self.assertEqual(statuses, {"ch001": "promoted", "ch002": "quarantined"})
+        self.assert_pinned(cases)
 
 
 class SandboxTests(TemporaryDirectoryTestCase):

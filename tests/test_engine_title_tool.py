@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import contextlib
 from datetime import datetime, timezone
-import importlib.util
 import io
 import json
 from pathlib import Path
@@ -14,14 +13,11 @@ import unittest
 from unittest.mock import patch
 
 from novel_engine import title_tool
-from novel_engine.config import load_app_config as new_load
-from novel_engine.providers.base import ProviderRunner as NewRunner
-from novel_engine.types import ProviderResponse as NewResponse
-from novel_pipeline.config import load_app_config as old_load
-from novel_pipeline.providers.base import ProviderRunner as OldRunner
-from novel_pipeline.types import ProviderResponse as OldResponse
+from novel_engine.config import load_app_config
+from novel_engine.providers.base import ProviderRunner
+from novel_engine.types import ProviderResponse
 from tests.replay_fixture import write_glossary_term
-from tests.support import ROOT
+from tests.support import PinnedTestCase, ROOT, routed_models, setting_masks
 
 
 NOVEL_FOLDER = "Deep Sea Embers"
@@ -32,14 +28,6 @@ LITERAL_TITLES = {"ch001": "บทที่ 1: แม่น้ำ", "ch002": "�
 REFINED_TITLES = {"ch001": "บทที่ 1: สายน้ำ", "ch002": "บทที่ 2: แสงโคมไฟ", "ch003": "บทที่ 3: สายฝน"}
 ANSWERS = {"literal_translation": LITERAL_TITLES, "refinement": REFINED_TITLES}
 FIXED_TIME = datetime(2026, 1, 2, 3, 4, 5, tzinfo=timezone.utc)
-
-
-def load_old_script():
-    path = ROOT / NOVEL_FOLDER / "scripts/translate_chapter_titles.py"
-    spec = importlib.util.spec_from_file_location("old_translate_chapter_titles", path)
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
 
 
 def write_workspace(root: Path) -> Path:
@@ -62,69 +50,77 @@ def read_title(novel_root: Path, chapter_id: str) -> str:
     return (novel_root / "04_Work" / chapter_id / "title.json").read_text(encoding="utf-8")
 
 
-class TitleToolTests(unittest.TestCase):
+class TitleToolTests(PinnedTestCase):
     def setUp(self):
-        root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
-        self.old_ws = write_workspace(root / "old")
-        self.new_ws = write_workspace(root / "new")
+        self.novel_root = write_workspace(Path(self.enterContext(tempfile.TemporaryDirectory())).resolve())
+        self.config = load_app_config(self.novel_root / ".system/config.yaml")
+        self.masks = {**setting_masks(self.config), str(self.novel_root): "<ROOT>"}
 
-    def run_tool(self, module, load, runner_cls, response_cls, novel_root, answers):
-        """Return the requests sent, how the run ended and what it printed, with the workspace masked."""
-        requests, printed = [], io.StringIO()
+    def run_tool(self, answers):
+        """Return the request of each stage, how the run ended and what it printed, with the workspace masked."""
+        requests, settings, printed = [], [], io.StringIO()
 
         def outcome(*result):
-            return requests, result, printed.getvalue().replace(str(novel_root), "<root>")
+            # The novel's settings decide the models, the limits and how many routes repeat a refused request.
+            expected = []
+            for stage in ANSWERS:
+                routing = self.config.stage_routing_for(stage)
+                limits = {"max_attempts": routing.retry_max_attempts,
+                          "retry_delay_seconds": routing.retry_initial_delay_seconds,
+                          "retry_backoff_multiplier": routing.retry_backoff_multiplier,
+                          "retry_failure_kinds": routing.retry_failure_kinds}
+                refused = result[0] == "error" and stage == "refinement"
+                expected += [(stage, model, routing.timeout_seconds, limits)
+                             for model in routed_models(self.config, stage)[:None if refused else 1]]
+            self.assertEqual(settings, expected)
+            by_stage = {request["stage"]: request for request in requests}
+            self.assertEqual(requests, [by_stage[stage] for stage, *_ in settings])
+            return list(by_stage.values()), result, printed.getvalue().replace(str(self.novel_root), "<ROOT>")
 
         def answer(runner, request, **retry):
-            requests.append((request.stage, request.provider, request.model, request.timeout_seconds, retry,
-                             str(request.cwd).replace(str(novel_root), "<root>"), request.prompt))
+            settings.append((request.stage, request.model, request.timeout_seconds, retry))
+            requests.append({"stage": request.stage, "provider": request.provider, "cwd": str(request.cwd),
+                             "prompt": request.prompt})
             titles = [{"chapter_id": chapter_id, "thai_title": title}
                       for chapter_id, title in answers[request.stage].items()]
-            return response_cls(provider=runner.spec.name, command=("fixture",), model=request.model,
-                                stage=request.stage, stdout=json.dumps({"titles": titles}, ensure_ascii=False))
+            return ProviderResponse(provider=runner.spec.name, command=("fixture",), model=request.model,
+                                    stage=request.stage, stdout=json.dumps({"titles": titles}, ensure_ascii=False))
 
-        with patch.object(runner_cls, "run_with_retry", answer), patch.object(module, "datetime") as clock, \
+        with patch.object(ProviderRunner, "run_with_retry", answer), patch.object(title_tool, "datetime") as clock, \
                 contextlib.redirect_stdout(printed):
             clock.now.return_value = FIXED_TIME
             try:
-                module.translate_chapter_titles(
-                    config=load(novel_root / ".system/config.yaml"), chapter_ids=list(SOURCE_TITLES), run_id="fixture-run")
+                title_tool.translate_chapter_titles(
+                    config=self.config, chapter_ids=list(SOURCE_TITLES), run_id="fixture-run")
             except Exception as error:
                 return outcome("error", type(error).__name__, str(error))
         return outcome("ok")
 
-    def run_both(self, answers):
-        old = self.run_tool(load_old_script(), old_load, OldRunner, OldResponse, self.old_ws, answers)
-        new = self.run_tool(title_tool, new_load, NewRunner, NewResponse, self.new_ws, answers)
-        return old, new
-
     def test_new_tool_matches_the_old_script(self):
-        (old_requests, old_outcome, old_printed), (new_requests, new_outcome, new_printed) = self.run_both(ANSWERS)
-        self.assertEqual(old_outcome, ("ok",))
-        self.assertEqual(new_outcome, old_outcome)
-        self.assertEqual([request[0] for request in old_requests], ["literal_translation", "refinement"])
-        self.assertIn(TERM[1], old_requests[0][-1])
-        self.assertEqual(new_requests, old_requests)
-        self.assertEqual([request[-2] for request in new_requests], ["<root>", "<root>"])
-        self.assertEqual(new_printed, old_printed)
-        self.assertEqual(new_printed, "Translated titles: 3\nReport: <root>/06_Logs/title_translation_last.json\n")
-        for chapter_id in SOURCE_TITLES:
-            self.assertEqual(json.loads(read_title(self.old_ws, chapter_id))["thai_title"], REFINED_TITLES[chapter_id])
-            self.assertEqual(read_title(self.new_ws, chapter_id), read_title(self.old_ws, chapter_id))
-        report = "06_Logs/title_translation_last.json"
-        self.assertEqual((self.new_ws / report).read_text(encoding="utf-8"),
-                         (self.old_ws / report).read_text(encoding="utf-8"))
+        requests, outcome, printed = self.run_tool(ANSWERS)
+        self.assertEqual(outcome, ("ok",))
+        self.assertEqual([request["stage"] for request in requests], ["literal_translation", "refinement"])
+        self.assertIn(TERM[1], requests[0]["prompt"])
+        self.assertEqual([request["cwd"] for request in requests], [str(self.novel_root)] * 2)
+        self.assertEqual(printed, "Translated titles: 3\nReport: <ROOT>/06_Logs/title_translation_last.json\n")
+        files = {chapter_id: read_title(self.novel_root, chapter_id) for chapter_id in SOURCE_TITLES}
+        files["report"] = (self.novel_root / "06_Logs/title_translation_last.json").read_text(encoding="utf-8")
+        for name, text in files.items():
+            written = json.loads(text)
+            self.assertEqual([written["literal_model"], written["refine_model"]],
+                             [self.config.stage_routing_for(stage).model for stage in ANSWERS])
+            if name != "report":
+                self.assertEqual(written["thai_title"], REFINED_TITLES[name])
+        self.assert_pinned([("requests", requests), ("outcome", outcome), ("printed", printed), *files.items()], self.masks)
 
     def test_answer_that_drops_an_approved_term_fails_the_same_way(self):
         answers = {**ANSWERS, "refinement": {**REFINED_TITLES, "ch002": "บทที่ 2: ตะเกียง"}}
-        (old_requests, old_outcome, old_printed), (new_requests, new_outcome, new_printed) = self.run_both(answers)
-        self.assertEqual(old_outcome[:2], ("error", "ValueError"))
-        self.assertIn("violates glossary", old_outcome[2])
-        self.assertEqual(new_outcome, old_outcome)
-        self.assertEqual(new_requests, old_requests)
-        self.assertEqual((new_printed, old_printed), ("", ""))
-        for novel_root in (self.old_ws, self.new_ws):
-            self.assertEqual(list(novel_root.glob("04_Work/*/title.json")), [])
+        requests, outcome, printed = self.run_tool(answers)
+        self.assertEqual(outcome[:2], ("error", "ValueError"))
+        self.assertIn("violates glossary", outcome[2])
+        self.assertEqual(printed, "")
+        self.assertEqual(list(self.novel_root.glob("04_Work/*/title.json")), [])
+        self.assert_pinned([("requests", requests), ("outcome", outcome)], self.masks)
 
 
 if __name__ == "__main__":

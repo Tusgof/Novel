@@ -19,9 +19,7 @@ from novel_engine.types import (
     AppConfig, BatchDefaults, ChunkingPolicy, ProviderSpec, ResearchProfile, SourceConfig, StageRouting, StyleProfile,
     WorkspacePaths,
 )
-from novel_pipeline import preflight as old_preflight
-from novel_pipeline.config import load_app_config as old_load
-from tests.support import CONFIGS, ROOT, tree_digest
+from tests.support import CONFIGS, ROOT, PinnedTestCase, tree_digest
 
 
 GIT_ANSWERS = {
@@ -142,12 +140,11 @@ class SourceStateReadinessTests(unittest.TestCase):
             self.assertEqual(warnings, [])
 
 
-class PreflightTests(unittest.TestCase):
+class PreflightTests(PinnedTestCase):
     def setUp(self):
-        for module in (old_preflight, new_preflight):  # the real one starts git
-            patcher = patch.object(module, "_git_capture", fake_git)
-            patcher.start()
-            self.addCleanup(patcher.stop)
+        patcher = patch.object(new_preflight, "_git_capture", fake_git)  # the real one starts git
+        patcher.start()
+        self.addCleanup(patcher.stop)
 
     def test_preflight_blocks_missing_opencode_without_calling_a_model(self):
         config = load_app_config(ROOT / "Deep Sea Embers/.system/config.yaml")
@@ -201,12 +198,34 @@ class PreflightTests(unittest.TestCase):
         ])
 
     def test_preflight_summary_matches_the_old_engine(self):
+        cases, masks = [], {}
         for installed in (True, False):
             with patch("shutil.which", side_effect=lambda name: f"/fake/{name}" if installed or name == "git" else None):
                 for relative in CONFIGS[:2]:
                     with self.subTest(novel=relative, installed=installed):
-                        self.assertEqual(new_preflight.build_preflight_summary(load_app_config(ROOT / relative)),
-                                         old_preflight.build_preflight_summary(old_load(ROOT / relative)))
+                        config = load_app_config(ROOT / relative)
+                        summary = new_preflight.build_preflight_summary(config)
+                        self.assertEqual(new_preflight.build_preflight_summary(config), summary)
+                        self.assertEqual("OpenCode CLI not found in PATH; the Go shim cannot run." in summary["blocking_reasons"],
+                                         not installed)
+                        self.assertEqual({item["provider"]: item["command"] for item in summary["providers"]},
+                                         {name: [*spec.executable, *spec.extra_args] for name, spec in config.providers.items()
+                                          if name in {item["provider"] for item in summary["providers"]}})
+                        self.assertEqual((summary["workspace_root"], summary["config_path"], summary["research_readiness"]),
+                                         (str(config.workspace.root), str(config.config_path),
+                                          config.research_readiness_summary()))
+                        # The rest follows the novel's settings and the folders and sources on this machine.
+                        cases.append((f"{relative.split('/')[0]}, installed: {installed}",
+                                      {"fields": sorted(summary), "git": summary["git"]}))
+                # A whole summary needs a novel that is the same everywhere.
+                for status in ("active", "drafted"):
+                    root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+                    masks[str(root)] = "<ROOT>"
+                    config = preflight_config(root, executable="gemini", research={
+                        "status": status, "last_reviewed_at": "2026-05-10", "reviewed_by": "tester"})
+                    cases.append((f"invented novel, research: {status}, installed: {installed}",
+                                  new_preflight.build_preflight_summary(config)))
+        self.assert_pinned(cases, masks)
 
 
 class NewNovelSetupTests(unittest.TestCase):

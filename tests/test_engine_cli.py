@@ -1,4 +1,4 @@
-"""Drive the new command line and the old one with the same arguments."""
+"""Drive the command line and compare it with what the old one did for the same arguments."""
 
 from __future__ import annotations
 
@@ -6,6 +6,7 @@ import argparse
 import contextlib
 import io
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -15,45 +16,32 @@ import unittest
 from unittest.mock import patch
 
 from novel_engine import cli
-from novel_pipeline import cli as old_cli
-from tests.support import ROOT
+from tests.support import PinnedTestCase, ROOT, option_table
 
 
 CONFIG = str(ROOT / "One Hit Kill Swordmaster/.system/config.yaml")
 COMMANDS = ("run", "lean-run", "resume", "status", "preflight", "init-novel", "fetch", "translate-titles")
+# Where the command line looks up what these tests replace.
+LEAN_MAIN = "novel_engine.run.batch.main"
+GET_ADAPTER = "novel_engine.cli.get_adapter"
 
 
-def call(module, main):
-    """Return what one CLI did: exit code, stdout and stderr."""
+def call_cli(argv):
+    """Return what the command line did: exit code, stdout and stderr."""
     out, err = io.StringIO(), io.StringIO()
     with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err), \
-            patch.object(module, "configure_logging", autospec=True):  # leaves the root logger alone
+            patch.object(cli, "configure_logging", autospec=True):  # leaves the root logger alone
         try:
-            code = main()
+            code = cli.main(argv)
         except SystemExit as exc:
             code = exc.code
     return code, out.getvalue(), err.getvalue()
 
 
-def call_new(argv):
-    return call(cli, lambda: cli.main(argv))
-
-
-def call_old(argv):
-    with patch.object(sys, "argv", ["novel-pipeline", *argv]):
-        return call(old_cli, old_cli.main)
-
-
-def run_new(argv):
-    """Return what call_new saw, plus the argument lists forwarded to the Lean run."""
-    with patch("novel_engine.run.batch.main", autospec=True, return_value=0) as run:
-        result = call_new(argv)
-    return result, [item.args[0] for item in run.call_args_list]
-
-
-def run_old(argv):
-    with patch("novel_pipeline.lean.main", autospec=True, return_value=0) as run:
-        result = call_old(argv)
+def run_cli(argv):
+    """Return what call_cli saw, plus the argument lists forwarded to the Lean run."""
+    with patch(LEAN_MAIN, autospec=True, return_value=0) as run:
+        result = call_cli(argv)
     return result, [item.args[0] for item in run.call_args_list]
 
 
@@ -62,50 +50,41 @@ def subcommands(parser: argparse.ArgumentParser) -> dict[str, argparse.ArgumentP
                 if isinstance(action, argparse._SubParsersAction)).choices
 
 
-class CliTests(unittest.TestCase):
+class CliTests(PinnedTestCase):
     def setUp(self):
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         self.root = Path(temporary.name).resolve()
+        self.workspace = self.root / "workspace"
+        self.masks = {str(self.root): "<ROOT>"}
 
-        self.new_root, self.old_root = self.root / "new", self.root / "old"
+    def use_temporary_workspace(self, *, adapter: str = "") -> None:
+        """Make the CLI load the real config with its workspace moved to a temporary folder."""
+        self.workspace.mkdir()
+        load = cli.load_app_config
 
-    def use_temporary_workspaces(self, *, adapter: str = "") -> None:
-        """Make each CLI load the real config with its workspace moved to a temporary folder of its own."""
-        for module, root in ((cli, self.new_root), (old_cli, self.old_root)):
-            root.mkdir()
-            load = module.load_app_config
+        def load_moved(path):
+            config = load(path)
+            config.workspace = type(config.workspace).from_root(self.workspace)
+            config.source.adapter = adapter
+            config.source.toc_url = "https://example.com/configured"
+            return config
 
-            def load_moved(path, load=load, root=root):
-                config = load(path)
-                config.workspace = type(config.workspace).from_root(root)
-                config.source.adapter = adapter
-                return config
+        patcher = patch.object(cli, "load_app_config", load_moved)
+        patcher.start()
+        self.addCleanup(patcher.stop)
 
-            patcher = patch.object(module, "load_app_config", load_moved)
-            patcher.start()
-            self.addCleanup(patcher.stop)
-
-    def assert_same_result(self, new, old) -> None:
-        """Compare two results, which hold text at any depth, with each CLI's own workspace masked."""
-        self.assertEqual(repr(new).replace(str(self.new_root), "<root>"),
-                         repr(old).replace(str(self.old_root), "<root>"))
-
-    def assert_same_source(self, chapter_id: str, text: str) -> None:
-        new, old = (json.loads((root / "03_Raw" / chapter_id / "source.json").read_text(encoding="utf-8"))
-                    for root in (self.new_root, self.old_root))
-        self.assertEqual(new, old)
-        self.assertIn(text, new["raw_text"])
+    def read_source(self, chapter_id: str) -> dict:
+        return json.loads((self.workspace / "03_Raw" / chapter_id / "source.json").read_text(encoding="utf-8"))
 
     def test_commands_are_the_eight_kept_ones(self):
         self.assertEqual(set(subcommands(cli.build_parser())), set(COMMANDS))
         self.assertEqual(set(cli.COMMAND_HANDLERS), set(COMMANDS))
 
     def test_kept_commands_have_the_same_options_as_the_old_cli(self):
-        new, old = subcommands(cli.build_parser()), subcommands(old_cli.build_parser())
-        for command in COMMANDS:
-            if command != "translate-titles":  # the old engine kept it as a script
-                self.assertEqual(new[command].format_help(), old[command].format_help())
+        parsers = subcommands(cli.build_parser())
+        self.assert_pinned((command, {"prog": parsers[command].prog, **option_table(parsers[command])})
+                           for command in COMMANDS if command != "translate-titles")  # the old engine kept it as a script
 
     def test_run_commands_forward_the_same_arguments_as_the_old_cli(self):
         cases = [
@@ -126,31 +105,32 @@ class CliTests(unittest.TestCase):
             (["--config", str(self.root / "missing.yaml"), "status"], False),
             (["run"], False),  # no --config
         ]
+        outcomes = []
         for argv, forwards in cases:
             with self.subTest(argv=argv):
-                new = run_new(argv)
-                self.assertEqual(new, run_old(argv))
-                self.assertEqual((new[0][0], len(new[1])), (0, 1) if forwards else (1, 0))
+                result, forwarded = run_cli(argv)
+                outcomes.append((" ".join(argv), {"result": result, "forwarded": forwarded}))
+                self.assertEqual((result[0], len(forwarded)), (0, 1) if forwards else (1, 0))
+        self.assert_pinned(outcomes, self.masks)
 
     def test_a_failing_run_is_reported_like_the_old_cli(self):
         argv = ["--config", CONFIG, "run", "--run-id", "r1", "--range", "ch001"]
-        with patch("novel_engine.run.batch.main", autospec=True, side_effect=RuntimeError("boom")):
-            new = call_new(argv)
-        with patch("novel_pipeline.lean.main", autospec=True, side_effect=RuntimeError("boom")):
-            self.assertEqual(new, call_old(argv))
-        self.assertEqual(new, (1, "", "[ERROR] Lean run failed: boom\n"))
+        with patch(LEAN_MAIN, autospec=True, side_effect=RuntimeError("boom")):
+            result = call_cli(argv)
+        self.assertEqual(result, (1, "", "[ERROR] Lean run failed: boom\n"))
+        self.assert_pinned([("result", result)])
 
     def test_status_and_resume_match_the_old_cli(self):
-        self.use_temporary_workspaces()
-        no_runs = run_new(["--config", CONFIG, "status"])
-        self.assert_same_result(no_runs, run_old(["--config", CONFIG, "status"]))
+        self.use_temporary_workspace()
+        no_runs = run_cli(["--config", CONFIG, "status"])
         self.assertEqual(no_runs[0][0], 1)
+        cases = [("status without runs", no_runs)]
 
-        for run_id, report in (("r1", {"chapters_requested": "ch001-ch002", "note": "ตอน"}), ("empty", {})):
-            for root in (self.new_root, self.old_root):
-                run_root = root / "04_Work/_lean_runs" / run_id
-                run_root.mkdir(parents=True)
-                (run_root / "lean_run_report.json").write_text(json.dumps(report), encoding="utf-8")
+        for age, run_id, report in ((1, "r1", {"chapters_requested": "ch001-ch002", "note": "ตอน"}), (0, "empty", {})):
+            run_root = self.workspace / "04_Work/_lean_runs" / run_id
+            run_root.mkdir(parents=True)
+            (run_root / "lean_run_report.json").write_text(json.dumps(report), encoding="utf-8")
+            os.utime(run_root, (1_000_000_000 - age,) * 2)  # without a run ID, status shows the newest folder
         for argv, code in (
             (["status"], 0),
             (["--run-id", "r1", "status"], 0),
@@ -163,72 +143,75 @@ class CliTests(unittest.TestCase):
             (["--run-id", "r1", "resume", "--force", "--until-block", "ch001-block-001"], 1),
         ):
             with self.subTest(argv=argv):
-                new = run_new(["--config", CONFIG, *argv])
-                self.assert_same_result(new, run_old(["--config", CONFIG, *argv]))
-                self.assertEqual(new[0][0], code)
+                outcome = run_cli(["--config", CONFIG, *argv])
+                cases.append((" ".join(argv), outcome))
+                self.assertEqual(outcome[0][0], code)
+        self.assert_pinned(cases, self.masks)
 
     def test_preflight_prints_and_exits_like_the_old_cli(self):
+        cases = []
         for blocking in ([], ["no key"]):
             summary = {"blocking_reasons": blocking, "note": "ตอน"}
             for argv in (["preflight"], ["preflight", "--json"]):
-                results = []
-                for module, run in ((cli, call_new), (old_cli, call_old)):
-                    with patch.object(module, "build_preflight_summary", autospec=True, return_value=summary), \
-                            patch.object(module, "print_preflight_summary", autospec=True, side_effect=print):
-                        results.append(run(["--config", CONFIG, *argv]))
-                self.assertEqual(results[0], results[1])
-                self.assertEqual(results[0][0], 1 if blocking else 0)
+                with patch.object(cli, "build_preflight_summary", autospec=True, return_value=summary), \
+                        patch.object(cli, "print_preflight_summary", autospec=True, side_effect=print):
+                    result = call_cli(["--config", CONFIG, *argv])
+                cases.append((f"{' '.join(argv)}, blocking: {blocking}", result))
+                self.assertEqual(result[0], 1 if blocking else 0)
+        self.assert_pinned(cases)
 
     def test_init_novel_passes_and_prints_the_same_as_the_old_cli(self):
         argv = ["--config", CONFIG, "init-novel", "--project-root", str(self.root / "New"), "--title", "New",
                 "--source-url", "https://example.com/toc", "--alias", "a", "--alias", "b", "--genre", "comedy"]
         paths = {"project_root": "p", "config_path": "c", "profile_path": "n"}
-        for outcome, code in (({"return_value": paths}, 0),
-                              ({"return_value": {**paths, "research_profile_path": "r"}}, 0),
-                              ({"side_effect": ValueError("taken")}, 1)):
-            results = []
-            for module, run in ((cli, call_new), (old_cli, call_old)):
-                with patch.object(module, "initialize_novel_project", autospec=True, **outcome) as setup:
-                    printed = run(argv)
-                arguments = dict(setup.call_args.kwargs)
-                arguments["template_config"] = arguments["template_config"].novel_id
-                results.append((printed, arguments))
-            self.assertEqual(results[0], results[1])
-            self.assertEqual(results[0][0][0], code)
+        cases = []
+        for name, outcome, code in (("created", {"return_value": paths}, 0),
+                                    ("created with research", {"return_value": {**paths, "research_profile_path": "r"}}, 0),
+                                    ("refused", {"side_effect": ValueError("taken")}, 1)):
+            with patch.object(cli, "initialize_novel_project", autospec=True, **outcome) as setup:
+                result = call_cli(argv)
+            arguments = dict(setup.call_args.kwargs)
+            arguments["template_config"] = arguments["template_config"].novel_id
+            cases.append((name, {"result": result, "arguments": arguments}))
+            self.assertEqual(result[0], code)
+        self.assert_pinned(cases, self.masks)
 
     def test_fetch_from_a_file_matches_the_old_cli(self):
-        self.use_temporary_workspaces()
+        self.use_temporary_workspace()
         source = self.root / "chapter.txt"
         source.write_text("Chapter 1\n\nBody.", encoding="utf-8")
+        cases = []
         for argv, code in ((["fetch"], 1), (["fetch", "--input-file", str(source)], 0),
                            (["fetch", "--input-file", str(source), "--chapter-id", "ch001"], 0)):
-            new = call_new(["--config", CONFIG, *argv])
-            self.assert_same_result(new, call_old(["--config", CONFIG, *argv]))
-            self.assertEqual(new[0], code)
-        self.assert_same_source("ch001", "Body.")
+            result = call_cli(["--config", CONFIG, *argv])
+            cases.append((" ".join(argv), result))
+            self.assertEqual(result[0], code)
+        source = self.read_source("ch001")
+        self.assertIn("Body.", source["raw_text"])
+        self.assert_pinned([*cases, ("source.json", source)], self.masks)
 
     def test_fetch_from_an_adapter_matches_the_old_cli(self):
-        self.use_temporary_workspaces(adapter="configured")
+        self.use_temporary_workspace(adapter="configured")
         manifest = [{"index": number, "chapter_id": f"ch{number:03d}", "title": f"Chapter {number}",
                      "url": f"https://example.com/{number}"} for number in range(1, 13)]
-        for root in (self.new_root, self.old_root):
-            (root / "03_Raw").mkdir()
-            (root / "03_Raw/manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
-        sources = []
+        (self.workspace / "03_Raw").mkdir()
+        (self.workspace / "03_Raw/manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+        sources, cases = [], []
 
         def fake_adapter(source):
             sources.append((source.adapter, source.toc_url))
             return SimpleNamespace(fetch_chapter_text=lambda meta: f"{meta.title}\n\nBody.")
 
-        with patch.object(cli, "get_adapter", fake_adapter), patch("novel_pipeline.adapters.get_adapter", fake_adapter):
+        with patch(GET_ADAPTER, fake_adapter):
             for argv in (["fetch"], ["fetch", "--adapter", "other", "--toc-url", "https://example.com/toc"],
                          ["fetch", "--chapter-id", "ch002"]):
-                new = call_new(["--config", CONFIG, *argv])
-                self.assert_same_result(new, call_old(["--config", CONFIG, *argv]))
-                self.assertEqual(new[0], 0)
-                self.assertEqual(sources[-2], sources[-1])
-        self.assertEqual(sources[2], ("other", "https://example.com/toc"))
-        self.assert_same_source("ch002", "Body.")
+                result = call_cli(["--config", CONFIG, *argv])
+                cases.append((" ".join(argv), result))
+                self.assertEqual(result[0], 0)
+        self.assertEqual(sources[1], ("other", "https://example.com/toc"))
+        source = self.read_source("ch002")
+        self.assertIn("Body.", source["raw_text"])
+        self.assert_pinned([*cases, ("adapters asked for", sources), ("source.json", source)], self.masks)
 
     def test_removed_commands_are_rejected_by_the_parser(self):
         for command in ("report", "inspect-block", "rerun-block", "scan-terms", "approve-terms",
@@ -243,7 +226,7 @@ class CliTests(unittest.TestCase):
             with patch.object(cli, "load_app_config", autospec=True, return_value=config), patch.dict(
                 cli.COMMAND_HANDLERS, {"run": lambda *args: self.fail("a non-Lean config must not run")}
             ):
-                self.assertEqual(call_new(["--config", "fixture.yaml", "run"]),
+                self.assertEqual(call_cli(["--config", "fixture.yaml", "run"]),
                                  (1, "", "[ERROR] The workspace CLI supports Lean configs only.\n"))
 
     def test_translate_titles_passes_the_parsed_range(self):
@@ -253,13 +236,13 @@ class CliTests(unittest.TestCase):
             (["translate-titles", "--range", "ch001-ch003"], ""),
         ):
             with patch.object(cli, "translate_chapter_titles", autospec=True) as tool:
-                self.assertEqual(call_new(["--config", CONFIG, *argv]), (0, "", ""))
+                self.assertEqual(call_cli(["--config", CONFIG, *argv]), (0, "", ""))
             self.assertEqual(tool.call_args.kwargs["config"].config_path, Path(CONFIG))
             self.assertEqual(tool.call_args.kwargs["chapter_ids"], ["ch001", "ch002", "ch003"])
             self.assertEqual(tool.call_args.kwargs["run_id"], run_id)
 
     def test_translate_titles_requires_a_range(self):
-        self.assertEqual(call_new(["--config", CONFIG, "translate-titles"])[0], 2)
+        self.assertEqual(call_cli(["--config", CONFIG, "translate-titles"])[0], 2)
 
     def test_module_entry_point_runs(self):
         done = subprocess.run([sys.executable, "-m", "novel_engine", "--help"], cwd=ROOT, capture_output=True, text=True)
