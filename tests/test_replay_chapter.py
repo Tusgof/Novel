@@ -40,9 +40,9 @@ class ChapterReplayTests(TemporaryDirectoryTestCase):
                              novel_folder=self.fixture.novel_folder, chapter_ids=[chapter_id],
                              dest=self.tmp / name / "ws")
 
-    def _replay(self, chapter_id, name="a", *, sandbox=None, trace_dir=None):
+    def _replay(self, chapter_id, name="a", *, sandbox=None, trace_dir=None, run_id=None):
         return replay_chapter(engine=self.engine, sandbox=sandbox or self._sandbox(chapter_id, name),
-                              trace_dir=trace_dir or self.run_dir / "trace", run_id=self.fixture.run_id,
+                              trace_dir=trace_dir or self.run_dir / "trace", run_id=run_id or self.fixture.run_id,
                               chapter_id=chapter_id, novel_id=self.fixture.novel_id, out_dir=self.tmp / name / "out")
 
     def test_replay_reproduces_the_recorded_run(self):
@@ -112,20 +112,76 @@ class ChapterReplayTests(TemporaryDirectoryTestCase):
             self.engine.providers_module._run_provider_process(
                 command=["true"], cwd=None, env={}, stdin_input=None, timeout=1)
 
-        def open_socket(_provider, *, stage, prompt):
+        def start_process(_provider, *, stage, prompt):
+            subprocess.run(["true"])
+
+        def connect(_provider, *, stage, prompt):
             with socket.socket() as connection:
                 connection.connect(("127.0.0.1", 9))
 
-        for name, answer in (("process", call_provider), ("socket", open_socket)):
+        def connect_ex(_provider, *, stage, prompt):
+            with socket.socket() as connection:
+                connection.connect_ex(("127.0.0.1", 9))
+
+        def send_datagram(_provider, *, stage, prompt):
+            with socket.socket(type=socket.SOCK_DGRAM) as connection:
+                connection.sendto(b"", ("127.0.0.1", 9))
+
+        def resolve_name(_provider, *, stage, prompt):
+            socket.getaddrinfo("localhost", 9)
+
+        for answer in (call_provider, start_process, connect, connect_ex, send_datagram, resolve_name):
+            name = answer.__name__
             with self.subTest(name), patch.object(ReplayProvider, "answer", answer):
                 outcome = self._replay("ch001", name)
                 self.assertFalse(outcome.replayable)
                 self.assertEqual(outcome.reason, "real_call_attempted")
 
+    def test_unsafe_names_are_refused_before_anything_is_deleted(self):
+        runs = self.novel_root / "04_Work/_lean_runs"
+        for suffix in ("ch001", "ch002"):
+            (runs / f"old--{suffix}").mkdir()
+        before = snapshot(self.tmp)
+        sandbox = self._sandbox("ch001")
+        climbing = os.path.relpath(runs / "old", sandbox.novel_root / "04_Work/_lean_runs")
+        for run_id, chapter_id in ((str(runs / "old"), "ch001"), (climbing, "ch001"), ("..", "ch001"),
+                                   ("x", f"/../{climbing}--ch002")):
+            with self.subTest(run_id=run_id, chapter_id=chapter_id), self.assertRaises(ValueError):
+                self._replay(chapter_id, sandbox=sandbox, run_id=run_id)
+        self.assertTrue((runs / "old--ch001").is_dir())
+        self.assertTrue((runs / "old--ch002").is_dir())
+        self.assertEqual({path: value for path, value in snapshot(self.tmp).items() if path in before}, before)
+
+    def test_checkpoint_link_out_of_the_sandbox_is_refused(self):
+        outside = self.tmp / "outside"
+        outside.mkdir()
+        sandbox = self._sandbox("ch001")
+        runs = sandbox.novel_root / "04_Work/_lean_runs"
+        runs.mkdir()
+        (runs / f"{self.fixture.run_id}--ch001").symlink_to(outside, target_is_directory=True)
+        with self.assertRaises(ValueError):
+            self._replay("ch001", sandbox=sandbox)
+        self.assertTrue(outside.is_dir())
+
+    def test_failed_cleanup_is_not_hidden(self):
+        sandbox = self._sandbox("ch001")
+        self._replay("ch001", sandbox=sandbox)
+        with patch.object(os, "rmdir", side_effect=PermissionError), self.assertRaises(PermissionError):
+            self._replay("ch001", sandbox=sandbox)
+
+    def test_replaying_into_the_same_folder_leaves_no_leftovers(self):
+        sandbox, out_dir = self._sandbox("ch001"), self.tmp / "a/out"
+        self._replay("ch001", sandbox=sandbox)
+        self.assertEqual({path.name for path in out_dir.iterdir()}, {"chapter.json", "staged.md", "engine.log"})
+        outcome = self._replay("ch001", sandbox=sandbox, trace_dir=self.tmp / "absent")
+        self.assertEqual(outcome.reason, "no_trace_records")
+        self.assertEqual({path.name for path in out_dir.iterdir()}, {"chapter.json"})
+
     def test_replay_restores_everything_it_replaces(self):
         def state():
             return (dict(os.environ), self.engine.runner_cls.run, self.engine.providers_module._run_provider_process,
-                    socket.socket.connect, time.sleep,
+                    subprocess.Popen.__init__, socket.socket.connect, socket.socket.connect_ex,
+                    socket.socket.sendto, socket.getaddrinfo, time.sleep,
                     getattr(self.engine.shared_root_owner, self.engine.shared_root_attr))
         before = state()
         self._replay("ch001")

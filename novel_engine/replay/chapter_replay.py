@@ -8,8 +8,10 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import socket
+import subprocess
 from unittest.mock import patch
 
 from novel_engine.replay.engines import EngineHandle
@@ -89,7 +91,11 @@ def _run_engine(
         stack.enter_context(patch.dict(os.environ))  # restores the environment on exit
         stack.enter_context(patch.object(engine.runner_cls, "run", run))
         stack.enter_context(patch.object(providers, "_run_provider_process", guard.refuse))
-        stack.enter_context(patch.object(socket.socket, "connect", guard.refuse))
+        # Any other runner would start a process or open a connection of its own.
+        stack.enter_context(patch.object(subprocess.Popen, "__init__", guard.refuse))
+        for method in ("connect", "connect_ex", "sendto"):
+            stack.enter_context(patch.object(socket.socket, method, guard.refuse))
+        stack.enter_context(patch.object(socket, "getaddrinfo", guard.refuse))
         stack.enter_context(patch.object(providers.time, "sleep", lambda _seconds: None))
         stack.enter_context(patch.object(engine.shared_root_owner, engine.shared_root_attr, sandbox.root))
         stack.enter_context(redirect_stdout(log))
@@ -98,6 +104,18 @@ def _run_engine(
         except (Exception, SystemExit) as exc:  # argparse reports bad arguments with SystemExit
             return exc
     return None
+
+
+def _checkpoint_dir(sandbox: Sandbox, run_id: str, chapter_id: str) -> Path:
+    """Return the replay's checkpoint folder, which gets deleted, so it must lie inside the sandbox."""
+    for name in (run_id, chapter_id):
+        if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*", name):  # the engine's own rule for run IDs
+            raise ValueError(f"Not a single safe directory name: {name!r}")
+    runs_dir = sandbox.novel_root.resolve() / "04_Work" / "_lean_runs"
+    checkpoint_dir = (runs_dir / f"{run_id}--{chapter_id}").resolve()
+    if checkpoint_dir.parent != runs_dir:
+        raise ValueError(f"Checkpoint folder is outside the sandbox: {checkpoint_dir}")
+    return checkpoint_dir
 
 
 def _read_result(checkpoint_dir: Path) -> dict:
@@ -135,22 +153,27 @@ def replay_chapter(
     novel_id: str,
     out_dir: Path,
 ) -> ChapterOutcome:
-    """Replay the chapter and write chapter.json, engine.log and any staged.md to ``out_dir``."""
+    """Replay the chapter and write chapter.json, engine.log and any staged.md to ``out_dir``.
+
+    Raises ValueError, before touching any file, when an ID is not a safe directory name.
+    """
+    checkpoint_dir = _checkpoint_dir(sandbox, run_id, chapter_id)
     outcome = ChapterOutcome(
         novel_id=novel_id, run_id=run_id, chapter_id=chapter_id, engine=engine.name, inputs=sandbox.inputs)
     out_dir.mkdir(parents=True, exist_ok=True)
-    staged_copy = out_dir / "staged.md"
-    staged_copy.unlink(missing_ok=True)
+    outcome_path, staged_copy, log_path = (out_dir / name for name in ("chapter.json", "staged.md", "engine.log"))
+    for path in (outcome_path, staged_copy, log_path):
+        path.unlink(missing_ok=True)
 
     calls, outcome.skipped_records = load_recorded_calls(trace_dir, chapter_id=chapter_id)
     if calls:
         provider, guard = ReplayProvider(calls, normalize=engine.redact), _RealCallGuard()
-        checkpoint_dir = sandbox.novel_root / "04_Work" / "_lean_runs" / f"{run_id}--{chapter_id}"
-        shutil.rmtree(checkpoint_dir, ignore_errors=True)  # an earlier replay's result must not be read as this one's
+        if checkpoint_dir.exists():
+            shutil.rmtree(checkpoint_dir)  # an earlier replay's result must not be read as this one's
         argv = ["--config", str(sandbox.config_path), "--chapters", chapter_id, "--run-id", run_id,
                 "--mode", "production", "--checkpoint-dir", str(checkpoint_dir)]
         raised = _run_engine(
-            engine, sandbox, argv, _replayed_run(engine, provider, outcome.served), guard, out_dir / "engine.log")
+            engine, sandbox, argv, _replayed_run(engine, provider, outcome.served), guard, log_path)
 
         result = _read_result(checkpoint_dir)
         outcome.reason = _unreplayable_reason(guard, provider, raised, result)
@@ -167,6 +190,6 @@ def replay_chapter(
     else:
         outcome.reason = "no_trace_records"
 
-    (out_dir / "chapter.json").write_text(
+    outcome_path.write_text(
         json.dumps(outcome.to_dict(), ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     return outcome
