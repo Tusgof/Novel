@@ -5,10 +5,15 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import datetime
 import io
+import os
 from pathlib import Path
 import shutil
+import stat
 import subprocess
 import tarfile
+
+
+CODE_FOLDERS = ("scripts", "00_Config")  # taken from the code root, never from the stored inputs
 
 
 @dataclass(frozen=True)
@@ -48,6 +53,18 @@ def _restore(data_root: Path, commit: str, folders: list[str], dest: Path) -> No
             tar.extractall(dest, filter="data")
 
 
+def _copy_code(code_root: Path, dest: Path) -> None:
+    for script in code_root.glob("scripts/*.py"):
+        _copy(script, dest / "scripts" / script.name)
+    _copy(code_root / "00_Config", dest / "00_Config")
+
+
+def _sandbox(dest: Path, novel_folder: str, inputs: str) -> Sandbox:
+    novel_root = dest / novel_folder
+    return Sandbox(
+        root=dest, novel_root=novel_root, config_path=novel_root / ".system" / "config.yaml", inputs=inputs)
+
+
 def build_sandbox(
     *,
     data_root: Path,
@@ -64,9 +81,7 @@ def build_sandbox(
     """
     dest = dest.resolve()  # the engine reports resolved paths
     dest.mkdir(parents=True)
-    for script in code_root.glob("scripts/*.py"):
-        _copy(script, dest / "scripts" / script.name)
-    _copy(code_root / "00_Config", dest / "00_Config")
+    _copy_code(code_root, dest)
 
     folders = [f"{novel_folder}/{name}" for name in (".system", "01_Glossary", "prompts")] + ["prompts/lean"]
     if tracked_at is None:
@@ -78,15 +93,53 @@ def build_sandbox(
     present_day = ["RESEARCH_PROFILE.yaml", "NOVEL_PROFILE.yaml"]
     for chapter_id in chapter_ids:
         present_day += [f"03_Raw/{chapter_id}", f"04_Work/{chapter_id}/title.json"]
-    novel_root = dest / novel_folder
     for path in present_day:
-        _copy(data_root / novel_folder / path, novel_root / path)
-    return Sandbox(
-        root=dest,
-        novel_root=novel_root,
-        config_path=novel_root / ".system" / "config.yaml",
-        inputs=tracked_at or "worktree",
-    )
+        _copy(data_root / novel_folder / path, dest / novel_folder / path)
+    return _sandbox(dest, novel_folder, tracked_at or "worktree")
+
+
+def _copy_inputs(source: Path, dest: Path) -> None:
+    """Copy everything but the code folders, as real files; a link that leads nowhere is left out."""
+    def left_out(folder: str, names: list[str]) -> list[str]:
+        # copytree's own ignore_dangling_symlinks looks for relative targets in the current directory.
+        return [name for name in names
+                if not Path(folder, name).exists() or (Path(folder) == source and name in CODE_FOLDERS)]
+
+    shutil.copytree(source, dest, dirs_exist_ok=True, ignore=left_out)
+
+
+def store_inputs(sandbox: Sandbox, inputs_dir: Path) -> None:
+    """Copy what the sandbox took from the data root; call it before an engine can change the files."""
+    _copy_inputs(sandbox.root, inputs_dir)
+
+
+def has_inputs(inputs_dir: Path) -> bool:
+    """Return whether the folder holds the stored files of a novel.
+
+    Raises ValueError when it is, or holds, anything but real files and folders.
+    """
+    if not inputs_dir.is_symlink() and not inputs_dir.is_dir():
+        return False
+    paths = [inputs_dir]
+    for folder, names, filenames in os.walk(inputs_dir):
+        paths += [Path(folder, name) for name in names + filenames]
+    for path in paths:
+        mode = path.lstat().st_mode
+        if not (stat.S_ISDIR(mode) or stat.S_ISREG(mode)):
+            raise ValueError(f"Not a real file or folder: {path}")
+    return any(path.is_file() for path in inputs_dir.glob("*/.system/config.yaml"))
+
+
+def restore_sandbox(*, inputs_dir: Path, code_root: Path, novel_folder: str, dest: Path, inputs: str) -> Sandbox:
+    """Rebuild a sandbox in ``dest`` from stored inputs, reading nothing from the data root.
+
+    ``inputs`` says where the stored files came from. ``has_inputs`` must have accepted the folder.
+    """
+    dest = dest.resolve()  # the engine reports resolved paths
+    dest.mkdir(parents=True)
+    _copy_code(code_root, dest)
+    _copy_inputs(inputs_dir, dest)
+    return _sandbox(dest, novel_folder, inputs)
 
 
 def commit_before(data_root: Path, iso_time: str) -> str | None:

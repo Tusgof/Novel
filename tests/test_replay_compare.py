@@ -19,7 +19,7 @@ from novel_engine.replay.compare import COMPARED_KEYS, compare_candidate
 from novel_engine.replay.engines import load_engine
 from novel_engine.replay.reference import build_reference
 from novel_engine.run import chapter
-from tests.replay_fixture import CHAPTERS, build_recorded_fixture, write_glossary_term
+from tests.replay_fixture import CHAPTERS, add_second_novel, build_recorded_fixture, write_glossary_term
 from tests.support import ROOT, snapshot, tree_digest
 
 
@@ -37,9 +37,10 @@ class CompareTests(unittest.TestCase):
         self.candidate = self.out / "candidate" / self.fixture.novel_id / self.fixture.run_id
         self._build()
 
-    def _build(self, tracked_at="worktree", novels=None):
+    def _build(self, tracked_at="worktree", novels=None, replace=False):
         summary = build_reference(
-            data_root=self.data_root, code_root=ROOT, out_root=self.out, tracked_at=tracked_at, novels=novels)
+            data_root=self.data_root, code_root=ROOT, out_root=self.out, tracked_at=tracked_at, novels=novels,
+            replace=replace)
         # Counted from the files the builder left, before a test damages any of them.
         self.replayable_on_disk = sum(
             json.loads(path.read_text(encoding="utf-8"))["replayable"]
@@ -147,7 +148,7 @@ class CompareTests(unittest.TestCase):
     def test_without_a_replayable_chapter_an_earlier_verdict_is_replaced(self):
         self.assertEqual(self._main()[0], 0)
         shutil.rmtree(self.run_dir / "trace")
-        self._build()
+        self._build(replace=True)
         self.assertEqual(self._main(), (4, "compared: 0\nmatched: 0\nmismatches: 0\n"))
         self.assertEqual(self._compare(), {"compared": 0, "matched": 0, "mismatches": []})
 
@@ -169,23 +170,71 @@ class CompareTests(unittest.TestCase):
                 self.assertIn("reference summary: missing or unreadable\n", printed)
                 self.assertEqual([item["keys"] for item in self._compare()["mismatches"]], [["not_in_summary"]] * 2)
 
-    def test_a_reference_narrowed_to_one_novel_is_refused(self):
-        shutil.copytree(self.novel_root, self.data_root / "Second Novel")
-        (self.data_root / "00_Config/novel_registry.json").write_text(json.dumps({"novels": [
-            {"slug": self.fixture.novel_id, "folder": self.fixture.novel_folder},
-            {"slug": "second-novel", "folder": "Second Novel"}]}), encoding="utf-8")
-        self._build()
+    def test_a_build_limited_to_one_novel_keeps_the_comparison_complete(self):
+        second = add_second_novel(self.fixture)
+        self._build(novels=[second])
         self.assertEqual(self.replayable_on_disk, 4)
         self.assertEqual(self._compare()["mismatches"], [])
-        self._build(novels=[self.fixture.novel_id])
-        summary = self._compare()
-        self.assertEqual((summary["compared"], summary["matched"]), (4, 2))
-        self.assertEqual(summary["mismatches"], [
-            {**self._mismatch(chapter_id, ["not_in_summary"]), "novel_id": "second-novel"}
-            for chapter_id in self.fixture.chapter_ids])
-        code, printed = self._main()
-        self.assertEqual(code, 4)
-        self.assertIn(f"second-novel {self.fixture.run_id} ch001: not_in_summary", printed)
+        self._build(novels=[self.fixture.novel_id], replace=True)
+        self.assertEqual((self.replayable_on_disk, self._compare()["mismatches"]), (4, []))
+
+    def test_a_glossary_edited_after_the_build_changes_nothing(self):
+        before = tree_digest(self.reference), snapshot(self.reference)
+        write_glossary_term(self.novel_root / "01_Glossary", "lantern", "โคมไฟ")  # changes the prompts of ch001
+        self.assertEqual(self._compare()["matched"], 2)
+        self._build()
+        self.assertEqual((tree_digest(self.reference), snapshot(self.reference)), before)
+        self.assertEqual(self._compare()["matched"], 2)
+
+    def test_the_novel_files_of_the_data_root_are_not_needed(self):
+        for name in (".system", "01_Glossary", "03_Raw"):
+            shutil.rmtree(self.novel_root / name)
+        shutil.rmtree(self.data_root / "prompts")
+        self.assertEqual(self._compare()["matched"], 2)
+
+    def test_a_reference_chapter_without_usable_inputs_is_a_mismatch(self):
+        inputs = self.reference / "ch001/inputs"
+        steps = {"no novel in it": lambda: shutil.rmtree(inputs / self.fixture.novel_folder),
+                 "missing": lambda: shutil.rmtree(inputs),
+                 "a file": lambda: inputs.write_text("", encoding="utf-8"),
+                 "of a run that is gone": lambda: shutil.rmtree(self.run_dir)}
+        for case, damage in steps.items():
+            damage()
+            with self.subTest(case):
+                self.assertEqual(self._compare()["mismatches"][0], self._mismatch("ch001", ["inputs_missing"]))
+                self.assertFalse((self.candidate / "ch001").exists())
+                code, printed = self._main()
+                self.assertEqual(code, 4)
+                self.assertIn("ch001: inputs_missing\n", printed)
+
+    def test_links_in_the_stored_inputs_are_refused(self):
+        inputs = self.reference / "ch001/inputs"
+        glossary = inputs / self.fixture.novel_folder / "01_Glossary"
+        moved = self.tmp / "moved"
+        expected = [self._mismatch("ch001", ["harness_error"], error_type="ValueError")]
+        for path in (glossary / "keeper.md", glossary, inputs / self.fixture.novel_folder, inputs):
+            with self.subTest(path.name):
+                is_folder = path.is_dir()
+                path.rename(moved)
+                path.symlink_to(moved, target_is_directory=is_folder)
+                self.assertEqual(self._compare()["mismatches"], expected)
+                self.assertFalse((self.candidate / "ch001").exists())
+                path.unlink()
+                moved.rename(path)
+        self.assertEqual(self._compare()["mismatches"], [])
+
+    def test_code_files_among_the_stored_inputs_are_not_used(self):
+        for name in ("scripts", "00_Config"):
+            folder = self.reference / "ch001/inputs" / name
+            folder.mkdir()
+            (folder / "planted.py").write_text("raise SystemExit", encoding="utf-8")
+        with patch.object(reference, "replay_chapter", wraps=reference.replay_chapter) as replay, \
+                patch.object(shutil, "rmtree"):
+            compare_candidate(data_root=self.data_root, code_root=ROOT, out_root=self.out)
+        for call in replay.call_args_list:
+            for name in ("scripts", "00_Config"):
+                self.assertFalse((call.kwargs["sandbox"].root / name / "planted.py").exists())
+                self.assertTrue(any((call.kwargs["sandbox"].root / name).iterdir()))
 
     def test_a_chapter_the_summary_leaves_out_is_a_mismatch(self):
         summary_path = self.out / "reference/summary.json"
@@ -232,7 +281,8 @@ class CompareTests(unittest.TestCase):
     def test_the_same_failure_on_both_sides_is_not_a_match(self):
         shutil.rmtree(self.run_dir / "trace")
         listed = (self.out / "reference/summary.json").read_text(encoding="utf-8")
-        self._build()  # as if stopped before it wrote the new summary
+        self._build(replace=True)
+        # As if the summary were older than the entries.
         (self.out / "reference/summary.json").write_text(listed, encoding="utf-8")
         mismatches = self._compare(expected=2)["mismatches"]  # the files hold none, the summary lists two
         self.assertEqual([item["keys"] for item in mismatches], [["reference_missing"]] * 2)
@@ -240,11 +290,11 @@ class CompareTests(unittest.TestCase):
     def test_harness_failure_is_a_mismatch_and_the_other_chapter_is_compared(self):
         self._compare()  # leaves a result that must not survive the failure
         failures = (OSError("disk"), ValueError("bad"), subprocess.CalledProcessError(128, ["git"]))
-        for step in ("build_sandbox", "replay_chapter"):
+        for step in ("restore_sandbox", "replay_chapter"):
             original = getattr(reference, step)
             for failure in failures:
                 def fail_for_ch001(**kwargs):
-                    if "ch001" in (kwargs.get("chapter_id"), *kwargs.get("chapter_ids", ())):
+                    if "ch001" in (kwargs.get("chapter_id"), kwargs.get("inputs_dir", self.tmp).parent.name):
                         raise failure
                     return original(**kwargs)
 
@@ -268,15 +318,14 @@ class CompareTests(unittest.TestCase):
         for mismatch in summary["mismatches"]:
             self.assertLessEqual({"replayable", "reason", "served"}, set(mismatch["keys"]))
 
-    def test_the_candidate_replays_from_the_commit_of_the_reference(self):
+    def test_the_candidate_replays_what_the_reference_took_from_a_commit(self):
         commit = self._commit(-1)
         write_glossary_term(self.novel_root / "01_Glossary", "lantern", "โคมไฟ")  # changes the prompts of ch001 only
         self._commit(1)
-        inputs = {item["chapter_id"]: item["inputs"] for item in self._build("auto")["chapters"]}
+        inputs = {item["chapter_id"]: item["inputs"] for item in self._build("auto", replace=True)["chapters"]}
         self.assertEqual(inputs, {"ch001": commit, "ch002": "worktree"})
-        with patch.object(reference, "build_sandbox", wraps=reference.build_sandbox) as build:
-            self.assertEqual(self._compare()["mismatches"], [])
-        self.assertEqual([call.kwargs["tracked_at"] for call in build.call_args_list], [commit, None])
+        shutil.rmtree(self.data_root / ".git")
+        self.assertEqual(self._compare()["mismatches"], [])
         for chapter_id, expected in inputs.items():
             stored = json.loads((self.candidate / chapter_id / "chapter.json").read_text(encoding="utf-8"))
             self.assertEqual(stored["inputs"], expected)
@@ -348,7 +397,7 @@ class CompareTests(unittest.TestCase):
         for expected in ("compared: 2", "matched: 0", "mismatches: 2", f"{ids} ch001: staged_sha256",
                          f"{ids} ch002: error"):
             self.assertIn(expected, printed)
-        with patch.object(reference, "build_sandbox", side_effect=OSError("meaning changed")):
+        with patch.object(reference, "restore_sandbox", side_effect=OSError("meaning changed")):
             code, failed = self._main()
         self.assertEqual(code, 4)
         self.assertIn(f"{ids} ch001: harness_error (OSError)", failed)

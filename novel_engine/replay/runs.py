@@ -35,11 +35,18 @@ def _recorded_chapters(report: dict) -> list[dict]:
     ]
 
 
+def _registered_novels(registry_path: Path) -> list[dict]:
+    return json.loads(registry_path.read_text(encoding="utf-8"))["novels"]
+
+
+def registered_ids(registry_path: Path) -> list[str]:
+    return [novel["slug"] for novel in _registered_novels(registry_path)]
+
+
 def discover_runs(data_root: Path, registry_path: Path) -> list[RecordedRun]:
     """Return the production runs in registry order, then by run folder name."""
-    registry = json.loads(registry_path.read_text(encoding="utf-8"))
     runs: list[RecordedRun] = []
-    for novel in registry["novels"]:
+    for novel in _registered_novels(registry_path):
         runs_dir = data_root / novel["folder"] / "04_Work" / "_lean_runs"
         for report_path in sorted(runs_dir.glob("*/lean_run_report.json")):
             report = _read_report(report_path)

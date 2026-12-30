@@ -58,6 +58,15 @@ def _write_json(path: Path, payload: dict) -> None:
     path.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
 
 
+def add_second_novel(fixture: FixtureRun) -> str:
+    """Register a copy of the recorded novel under another folder, and return its id."""
+    folder, novel_id = "Second Novel", "second-novel"
+    shutil.copytree(fixture.data_root / fixture.novel_folder, fixture.data_root / folder)
+    _write_json(fixture.data_root / "00_Config/novel_registry.json", {"novels": [
+        {"slug": fixture.novel_id, "folder": fixture.novel_folder}, {"slug": novel_id, "folder": folder}]})
+    return novel_id
+
+
 def scripted_run(engine: EngineHandle, *, truncated_stage: str | None = None, harvest: str = "[]"):
     """Return a stand-in for ProviderRunner.run that answers from CHAPTERS and records the call.
 

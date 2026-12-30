@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 from datetime import datetime, timedelta
 import io
 import json
@@ -19,8 +19,8 @@ from novel_engine.replay.engines import load_engine
 from novel_engine.replay.reference import build_reference, crosscheck, gate
 from novel_engine.replay.runs import discover_runs
 from novel_engine.replay.sandbox import build_sandbox
-from tests.replay_fixture import CHAPTERS, build_recorded_fixture, write_glossary_term
-from tests.support import ROOT, snapshot
+from tests.replay_fixture import CHAPTERS, add_second_novel, build_recorded_fixture, write_glossary_term
+from tests.support import ROOT, snapshot, tree_digest
 
 
 class ReferenceTests(unittest.TestCase):
@@ -76,6 +76,10 @@ class ReferenceTests(unittest.TestCase):
         write_glossary_term(self.novel_root / "01_Glossary", "lantern", "โคมไฟ")
         self._commit(1)
         return commit
+
+    def _stored(self):
+        """Return the content and the times of everything under the reference folder of the run."""
+        return tree_digest(self.reference), snapshot(self.reference)
 
     @staticmethod
     def _by_id(summary):
@@ -232,15 +236,173 @@ class ReferenceTests(unittest.TestCase):
         commit = self._change_glossary_after_the_run()
         self.assertEqual({chapter["inputs"] for chapter in self._build("run-date")["chapters"]}, {commit})
         self._edit_report(started_at="")
-        self.assertEqual(self._build("run-date")["unreplayable_by_reason"], {"harness_error:ValueError": 2})
+        self.assertEqual(self._build("run-date", replace=True)["unreplayable_by_reason"], {"harness_error:ValueError": 2})
 
     def test_unknown_tracked_at_is_refused(self):
         with self.assertRaises(ValueError):
             self._build("yesterday")
 
-    def test_novels_limits_the_build(self):
-        self.assertEqual(self._build(novels=["another-novel"])["chapters"], [])
-        self.assertEqual(len(self._build(novels=[self.fixture.novel_id])["chapters"]), 2)
+    def test_novels_limits_what_is_attempted_and_not_what_is_listed(self):
+        second = add_second_novel(self.fixture)
+        self.assertEqual({item["novel_id"] for item in self._build(novels=[second])["chapters"]}, {second})
+        with patch.object(reference, "replay_chapter", wraps=replay_chapter) as replay:
+            summary = self._build(novels=[self.fixture.novel_id], replace=True)
+        self.assertEqual({call.kwargs["novel_id"] for call in replay.call_args_list}, {self.fixture.novel_id})
+        self.assertEqual({item["novel_id"] for item in summary["chapters"]}, {self.fixture.novel_id, second})
+        self.assertEqual((len(summary["chapters"]), summary["replayable_novels"], summary["replayable_chapters"]),
+                         (4, 2, 4))
+
+    def test_an_unknown_novel_is_rejected_before_anything_is_deleted(self):
+        self._build()
+        before = snapshot(self.out)
+        printed, errors = io.StringIO(), io.StringIO()
+        with redirect_stdout(printed), redirect_stderr(errors):
+            code = main(["build-reference", "--data-root", str(self.data_root), "--replace",
+                         "--novel", self.fixture.novel_id, "--novel", "another-novel"])
+        self.assertEqual((code, printed.getvalue()), (2, ""))
+        self.assertRegex(errors.getvalue(), r"\Aerror: [^\n]*another-novel[^\n]*\n\Z")
+        self.assertEqual(snapshot(self.out), before)
+
+    def test_a_replayable_chapter_stores_exactly_its_inputs(self):
+        original = reference.replay_chapter
+
+        def engine_that_changes_its_inputs(**kwargs):
+            write_glossary_term(kwargs["sandbox"].novel_root / "01_Glossary", "moon", "จันทร์")
+            return original(**kwargs)
+
+        with patch.object(reference, "replay_chapter", engine_that_changes_its_inputs):
+            self._build()
+        for chapter_id in self.fixture.chapter_ids:
+            with self.subTest(chapter_id):
+                sandbox = build_sandbox(data_root=self.data_root, code_root=ROOT, novel_folder=self.fixture.novel_folder,
+                                        chapter_ids=[chapter_id], dest=self.tmp / "expected" / chapter_id)
+                expected = {path: digest for path, digest in tree_digest(sandbox.root).items()
+                            if path.partition("/")[0] not in ("scripts", "00_Config")}
+                self.assertEqual(tree_digest(self.reference / chapter_id / "inputs"), expected)
+                self.assertIn(f"{self.fixture.novel_folder}/03_Raw/{chapter_id}/source.json", expected)
+                self.assertTrue(any(path.startswith("prompts/lean/") for path in expected))
+
+    def test_inputs_restored_from_a_commit_are_stored(self):
+        self._change_glossary_after_the_run()
+        self._build("auto")
+        glossaries = {chapter_id: {path.name for path in (
+            self.reference / chapter_id / "inputs" / self.fixture.novel_folder / "01_Glossary").iterdir()}
+            for chapter_id in self.fixture.chapter_ids}
+        self.assertEqual(glossaries, {"ch001": {"keeper.md"}, "ch002": {"keeper.md", "lantern.md"}})
+
+    def test_links_in_the_data_root_are_stored_as_files(self):
+        glossary = self.novel_root / "01_Glossary"
+        (glossary / "keeper.md").rename(glossary / "real.txt")
+        (glossary / "keeper.md").symlink_to("real.txt")
+        nowhere = glossary / "nowhere.txt"
+        nowhere.symlink_to("gone.txt")
+        self._commit(-1)
+        nowhere.unlink()  # today's files are copied by build_sandbox, which refuses such a link
+        for tracked_at in ("worktree", "run-date"):
+            with self.subTest(tracked_at):
+                self.assertEqual(self._build(tracked_at, replace=True)["replayable_chapters"], 2)
+                stored = self.reference / "ch001/inputs" / self.fixture.novel_folder / "01_Glossary/keeper.md"
+                self.assertFalse(stored.is_symlink())
+                self.assertEqual(stored.read_bytes(), (glossary / "real.txt").read_bytes())
+                self.assertFalse((stored.parent / "nowhere.txt").is_symlink())
+
+    def test_an_unreplayable_chapter_stores_no_inputs(self):
+        write_glossary_term(self.novel_root / "01_Glossary", "lantern", "โคมไฟ")
+        by_id = self._by_id(self._build())
+        self.assertEqual((by_id["ch001"]["replayable"], by_id["ch002"]["replayable"]), (False, True))
+        self.assertTrue((self.reference / "ch001/chapter.json").is_file())
+        self.assertFalse((self.reference / "ch001/inputs").exists())
+        self.assertTrue((self.reference / "ch002/inputs").is_dir())
+
+    def test_a_rebuild_keeps_replayable_entries_unless_told_to_replace_them(self):
+        first = self._build()
+        before = self._stored()
+        write_glossary_term(self.novel_root / "01_Glossary", "lantern", "โคมไฟ")  # ch001 no longer replays
+        with patch.object(reference, "replay_chapter", wraps=replay_chapter) as replay:
+            self.assertEqual(self._build(), first)
+        replay.assert_not_called()
+        self.assertEqual(self._stored(), before)
+
+        by_id = self._by_id(self._build(replace=True))
+        self.assertEqual((by_id["ch001"]["replayable"], by_id["ch002"]["replayable"]), (False, True))
+        self.assertFalse((self.reference / "ch001/inputs").exists())
+        self.assertIn(f"{self.fixture.novel_folder}/01_Glossary/lantern.md",
+                      tree_digest(self.reference / "ch002/inputs"))
+
+    def test_the_cli_replaces_entries_only_when_asked(self):
+        self._build()
+        arguments = ["build-reference", "--data-root", str(self.data_root), "--tracked-at", "worktree"]
+        with patch.object(reference, "replay_chapter", wraps=replay_chapter) as replay, redirect_stdout(io.StringIO()):
+            main(arguments)
+            self.assertEqual(replay.call_count, 0)
+            main([*arguments, "--replace"])
+            self.assertEqual(replay.call_count, 2)
+
+    def test_a_rebuild_attempts_only_the_entries_that_are_not_usable(self):
+        def plant_link():
+            (self.reference / "ch001/inputs/link").symlink_to(self.tmp)
+
+        def without_logs():  # a log names the temporary sandbox
+            return {path: digest for path, digest in tree_digest(self.reference).items()
+                    if not path.endswith("/engine.log")}
+
+        entry = self.reference / "ch001"
+        damages = {
+            "no entry": lambda: shutil.rmtree(entry),
+            "no inputs": lambda: shutil.rmtree(entry / "inputs"),
+            "inputs without a novel": lambda: shutil.rmtree(entry / "inputs" / self.fixture.novel_folder),
+            "a link in the inputs": plant_link,
+            "unreadable outcome": lambda: (entry / "chapter.json").write_text("{", encoding="utf-8"),
+        }
+        self._build()
+        expected = without_logs()
+        for case, damage in damages.items():
+            damage()
+            with self.subTest(case), patch.object(reference, "replay_chapter", wraps=replay_chapter) as replay:
+                self.assertEqual(self._build()["replayable_chapters"], 2)
+                self.assertEqual([call.kwargs["chapter_id"] for call in replay.call_args_list], ["ch001"])
+                self.assertEqual(without_logs(), expected)
+
+    def test_a_chapter_that_was_not_replayable_is_attempted_again(self):
+        lantern = self.novel_root / "01_Glossary/lantern.md"
+        write_glossary_term(lantern.parent, "lantern", "โคมไฟ")
+        self.assertEqual(self._build()["replayable_chapters"], 1)
+        lantern.unlink()
+        self.assertEqual(self._build()["replayable_chapters"], 2)
+
+    def test_an_interrupted_build_leaves_no_summary_and_can_be_continued(self):
+        complete = self._build()
+
+        def interrupted(**kwargs):
+            if kwargs["chapter_id"] == "ch002":
+                raise KeyboardInterrupt
+            return replay_chapter(**kwargs)
+
+        with patch.object(reference, "replay_chapter", interrupted), self.assertRaises(KeyboardInterrupt):
+            self._build(replace=True)
+        self.assertFalse((self.out / "reference/summary.json").exists())
+        self.assertEqual(list((self.out / "work").iterdir()), [])
+        with patch.object(reference, "replay_chapter", wraps=replay_chapter) as replay:
+            self.assertEqual(self._build(), complete)
+        self.assertEqual([call.kwargs["chapter_id"] for call in replay.call_args_list], ["ch002"])
+
+    def test_entries_of_a_run_that_is_gone_are_kept_and_listed(self):
+        first = self._build()
+        before = self._stored()
+        shutil.rmtree(self.run_dir)
+        for replace in (False, True):
+            with self.subTest(replace=replace):
+                self.assertEqual(self._build(replace=replace), first)
+                self.assertEqual(self._stored(), before)
+
+    def test_an_unreadable_entry_of_a_run_that_is_gone_is_listed(self):
+        self._build()
+        shutil.rmtree(self.run_dir)
+        (self.reference / "ch001/chapter.json").write_text("{", encoding="utf-8")
+        summary = self._build()
+        self.assertEqual(summary["unreplayable_by_reason"], {"entry_unreadable": 1})
+        self.assertEqual([(item["chapter_id"], item["replayable"]) for item in summary["chapters"]],
+                         [("ch001", False), ("ch002", True)])
 
     def test_summary_does_not_carry_text_quoted_by_an_error(self):
         summary = self._build()

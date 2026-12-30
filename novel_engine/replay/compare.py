@@ -4,31 +4,22 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-import re
 import shutil
 import tempfile
 
 from novel_engine.replay.engines import EngineHandle, load_engine
-from novel_engine.replay.reference import RunReplayer, discover, folder_inside, write_json
+from novel_engine.replay.reference import (
+    COMPARED_KEYS, ID_KEYS, RunReplayer, discover, folder_inside, read_entry, read_json, write_json)
 from novel_engine.replay.runs import RecordedRun
+from novel_engine.replay.sandbox import has_inputs
 
 
-COMPARED_KEYS = ("replayable", "reason", "served", "staged_sha256", "status", "error", "sentinel_counts")
-ID_KEYS = ("novel_id", "run_id", "chapter_id")
 HARNESS_ERROR = "harness_error"
-
-
-def _read_json(path: Path) -> object:
-    """Return the file's content, or None when it is missing or not JSON."""
-    try:
-        return json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):  # ValueError covers both bad JSON and bad UTF-8
-        return None
 
 
 def _listed_chapters(reference_dir: Path) -> list[dict] | None:
     """Return the IDs of the chapters the summary calls replayable, or None when it is missing or unreadable."""
-    summary = _read_json(reference_dir / "summary.json")
+    summary = read_json(reference_dir / "summary.json")
     entries = summary.get("chapters") if isinstance(summary, dict) else None
     if not isinstance(entries, list) or not all(
             isinstance(entry, dict) and isinstance(entry.get("replayable"), bool)
@@ -38,33 +29,17 @@ def _listed_chapters(reference_dir: Path) -> list[dict] | None:
 
 
 def _unlisted_chapters(reference_dir: Path, listed: list[dict]) -> list[dict]:
-    """Return the IDs of the stored chapters missing from ``listed``, as after a build limited to one novel.
+    """Return the IDs of the stored chapters missing from ``listed``, as when the summary is older.
 
     Leaves out those that say they are not replayable; an unreadable one may have been.
     """
     unlisted = []
     for path in sorted(reference_dir.glob("*/*/*/chapter.json")):
         ids = dict(zip(ID_KEYS, path.parent.relative_to(reference_dir).parts))
-        stored = _read_json(path)
+        stored = read_json(path)
         if ids not in listed and not (isinstance(stored, dict) and stored.get("replayable") is False):
             unlisted.append(ids)
     return unlisted
-
-
-def _read_reference(chapter_dir: Path, ids: dict) -> dict | None:
-    """Return the chapter's stored outcome, or None when it cannot prove a match.
-
-    An outcome that is not replayable proves nothing: the candidate may fail the same way.
-    """
-    stored = _read_json(chapter_dir / "chapter.json")
-    usable = (
-        isinstance(stored, dict)
-        and all(key in stored for key in COMPARED_KEYS)
-        and {key: stored.get(key) for key in ID_KEYS} == ids
-        and stored["replayable"] is True
-        and re.fullmatch(r"worktree|[0-9a-f]{40}|[0-9a-f]{64}", str(stored.get("inputs")))
-    )
-    return stored if usable else None
 
 
 def _harness_error(error_type: str) -> dict:
@@ -77,11 +52,15 @@ def _compare_chapter(
 ) -> dict:
     """Return the keys that differ, with the exception type when the harness failed."""
     try:
-        reference = _read_reference(folder_inside(reference_dir, *ids.values()), ids)
+        chapter_dir = folder_inside(reference_dir, *ids.values())
+        reference = read_entry(chapter_dir, ids)
+        # An outcome that is not replayable proves nothing: the candidate may fail the same way.
+        if reference is None or not reference["replayable"]:
+            return {"keys": ["reference_missing"]}
+        if not has_inputs(chapter_dir / "inputs"):
+            return {"keys": ["inputs_missing"]}
     except ValueError as exc:  # an unsafe ID, or a link
         return _harness_error(type(exc).__name__)
-    if reference is None:
-        return {"keys": ["reference_missing"]}
     if run is None:  # the recording this chapter came from is gone
         return _harness_error("LookupError")
 
@@ -89,7 +68,9 @@ def _compare_chapter(
     try:
         outcome = RunReplayer(
             engine=engine, data_root=data_root, code_root=code_root, run=run, work_dir=work_dir,
-        ).replay(ids["chapter_id"], results_dir=candidate_dir, tracked_at=reference["inputs"])
+        ).replay_stored(
+            ids["chapter_id"], results_dir=candidate_dir, inputs_dir=chapter_dir / "inputs",
+            inputs=reference["inputs"])
     finally:
         shutil.rmtree(work_dir)
     kind, _, error_type = outcome.reason.partition(":")
@@ -102,7 +83,9 @@ def _compare_chapter(
 def compare_candidate(
     *, data_root: Path, code_root: Path, out_root: Path, engine_name: str = "novel_engine",
 ) -> dict:
-    """Replay every replayable reference chapter from the inputs its reference used.
+    """Replay every replayable reference chapter from the inputs its entry stores.
+
+    The data root gives the recorded answers, never the novel's files.
 
     Returns the summary written to ``<out_root>/candidate``. It names what differs but
     quotes nothing; the candidate's chapter.json files hold the details. A stored chapter

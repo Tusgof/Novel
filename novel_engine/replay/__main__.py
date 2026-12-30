@@ -5,17 +5,27 @@ from __future__ import annotations
 import argparse
 import json
 from pathlib import Path
+import sys
 
 from novel_engine.replay import compare, reference
+from novel_engine.replay.output_path import would_be_tracked
 
 
 CODE_ROOT = Path(__file__).resolve().parents[2]
 
 
+def _refuse(message: str) -> int:
+    print(f"error: {message}", file=sys.stderr)
+    return 2
+
+
 def _build_reference(args: argparse.Namespace, out_root: Path) -> int:
-    summary = reference.build_reference(
-        data_root=args.data_root, code_root=CODE_ROOT, out_root=out_root,
-        tracked_at=args.tracked_at, novels=args.novel)
+    try:
+        summary = reference.build_reference(
+            data_root=args.data_root, code_root=CODE_ROOT, out_root=out_root,
+            tracked_at=args.tracked_at, novels=args.novel, replace=args.replace)
+    except reference.UnknownNovelError as exc:
+        return _refuse(str(exc))
     unmet = reference.gate(summary)
     for key in ("replayable_chapters", "replayable_novels", "replayable_quarantined"):
         print(f"{key}: {summary[key]}")
@@ -52,12 +62,16 @@ def main(argv: list[str] | None = None) -> int:
     commands = parser.add_subparsers(dest="command", required=True)
     shared = argparse.ArgumentParser(add_help=False)
     shared.add_argument("--data-root", type=Path, required=True, help="checkout that holds the recorded runs")
-    shared.add_argument("--out", type=Path, help="default: <data-root>/04_Work/replay")
+    shared.add_argument(
+        "--out", type=Path,
+        help="default: <data-root>/04_Work/replay; inside a Git checkout it must be ignored by Git")
 
     build = commands.add_parser(
         "build-reference", parents=[shared], help="replay the recorded runs; exit code 3 when the gate is not met")
     build.add_argument("--tracked-at", choices=reference.TRACKED_AT, default="auto")
-    build.add_argument("--novel", action="append", metavar="ID", help="limit the build to this novel; repeatable")
+    build.add_argument("--novel", action="append", metavar="ID", help="attempt only this novel; repeatable")
+    build.add_argument(
+        "--replace", action="store_true", help="also rebuild the replayable entries, which are kept otherwise")
     build.set_defaults(handler=_build_reference)
 
     check = commands.add_parser(
@@ -72,7 +86,10 @@ def main(argv: list[str] | None = None) -> int:
 
     args = parser.parse_args(argv)
     args.data_root = args.data_root.resolve()
-    return args.handler(args, args.out or args.data_root / "04_Work" / "replay")
+    out_root = (args.out or args.data_root / "04_Work" / "replay").resolve()
+    if would_be_tracked(out_root):
+        return _refuse(f"--out is inside a Git checkout that does not ignore it: {out_root}")
+    return args.handler(args, out_root)
 
 
 if __name__ == "__main__":
