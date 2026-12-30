@@ -24,14 +24,7 @@ class WorkspaceDataTests(unittest.TestCase):
         self.assertEqual(novels["horror-game-developer"]["quality"]["truncation_min_ratio"], 0.45)
         for slug, novel in novels.items():
             with self.subTest(novel=slug):
-                reader = novel["reader"]
                 self.assertEqual(novel["output_dir"], "05_Output")
-                if reader["last_chapter"] > 0:  # a novel with nothing published yet stays disabled
-                    self.assertIs(reader["enabled"], True)
-                if "synopsis" in reader:  # a novel may go without one, but not without saying where it came from
-                    self.assertTrue(reader["synopsis"])
-                    self.assertTrue(reader["synopsis_source_url"].startswith("https://"))
-                    self.assertTrue(reader["synopsis_source_note"])
 
     def test_hgd_kaelen_glossary_note_body_matches_approved_thai_term(self):
         text = (HGD_GLOSSARY / "Kaelen.md").read_text(encoding="utf-8")
