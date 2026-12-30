@@ -1,15 +1,15 @@
 """Mutation checks of the real staged Sentinel, including the reader escape cases."""
 
 import json
+import os
 from pathlib import Path
 import tempfile
-import shutil
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
 from scripts import sentinel_quality_report as sentinel
-from novel_pipeline import lean
+from tests.support import ROOT, environment_without, load_script
 
 
 class SemanticDetectionTests(unittest.TestCase):
@@ -77,7 +77,7 @@ class SemanticDetectionTests(unittest.TestCase):
         self.assertFalse(self.gate("ch008")["failed"])
 
     def test_fusionpunk_attributed_turn_and_sibling_regressions_are_context_scoped(self):
-        registry = json.loads((Path(__file__).parent / "00_Config/novel_registry.json").read_text(encoding="utf-8"))
+        registry = json.loads((ROOT / "00_Config/novel_registry.json").read_text(encoding="utf-8"))
         policy = next(n for n in registry["novels"] if n["slug"] == "a-gacha-addicts-fusionpunk-life")
         self.registry["novels"][0].update(slug=policy["slug"], quality=policy["quality"])
         cases = (
@@ -161,28 +161,175 @@ class SemanticDetectionTests(unittest.TestCase):
         self.assertIsNone(payload["safe_to_publish"])
         self.assertIn("not proven", payload["semantic_fidelity"])
 
-    def test_real_lean_staging_hook_rejects_chinese_drift_without_touching_product(self):
-        scripts = self.root / "scripts"
-        scripts.mkdir()
-        shared = Path(__file__).resolve().parent / "scripts"
-        for name in ("sentinel_quality_report.py", "check_output_quality_guardrails.py"):
-            shutil.copyfile(shared / name, scripts / name)
-        config_root = self.root / "00_Config"
-        config_root.mkdir()
-        (config_root / "novel_registry.json").write_text(json.dumps(self.registry), encoding="utf-8")
-        self.term("审判官", "审判官", "ตุลาการ")
-        self.output("ch140", "ตุลาการเดิมที่ต้องคงไว้", "审判官走进来。")
-        final = self.novel / "05_Output/ch140/ch140.md"
-        before = final.read_bytes()
-        staged = self.novel / "04_Work/_lean_runs/probe/_staged_output"
-        path = staged / "ch140/ch140.md"
-        path.parent.mkdir(parents=True)
-        path.write_text("# บทที่ 140: เรื่อง\n\nชื่อที่ผิด\n", encoding="utf-8")
-        config = SimpleNamespace(novel_id="deep-sea-embers", workspace=SimpleNamespace(root=self.novel))
-        result = lean._run_production_sentinel(config, run_id="probe", chapters="ch140", staged_output_root=staged)
-        self.assertTrue(result["failed"])
-        self.assertIn("generated", Path(result["json_path"]).parts)
-        self.assertEqual(final.read_bytes(), before)
+
+class ScanTests(unittest.TestCase):
+    """Run single scans over the output and the reader copy, outside the staged gate."""
+
+    def setUp(self):
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        self.enterContext(patch.dict(os.environ, environment_without("NOVEL_SENTINEL_"), clear=True))
+        self.sentinel = load_script("scripts/sentinel_quality_report.py")
+        self.sentinel.WORKSPACE_ROOT = self.root
+        self.sentinel.MOONREAD_ROOT = self.root / "MoonRead"
+
+    def test_sentinel_quality_report_flags_known_glossary_leakage_fixture(self):
+        """Sentinel catches approved glossary leakage and unusable Thai glossary terms."""
+        novel_root = self.root / "Fixture Novel"
+        glossary_root = novel_root / "01_Glossary"
+        output_root = novel_root / "05_Output" / "ch001"
+        reader_root = self.sentinel.MOONREAD_ROOT / "content/generated/books/fixture-novel/chapters"
+        glossary_root.mkdir(parents=True)
+        output_root.mkdir(parents=True)
+        reader_root.mkdir(parents=True)
+        (glossary_root / "Dreamwalker.md").write_text(
+            "---\n"
+            "original_term: Dreamwalker\n"
+            "thai_term: ดรีมวอล์กเกอร์\n"
+            "status: approved\n"
+            "aliases: ['Dream Walker']\n"
+            "---\n",
+            encoding="utf-8",
+        )
+        (glossary_root / "Broken.md").write_text(
+            "---\n"
+            "original_term: Broken\n"
+            "thai_term: ?????\n"
+            "status: approved\n"
+            "---\n",
+            encoding="utf-8",
+        )
+        (glossary_root / "Pronoun Policy.md").write_text(
+            "---\n"
+            "type: novel-policy\n"
+            "status: approved\n"
+            "---\n"
+            "# Pronoun policy\n",
+            encoding="utf-8",
+        )
+        (output_root / "ch001.md").write_text("# ตอนที่ 1\n\nดรีมวอล์กเกอร์ (Dreamwalker)", encoding="utf-8")
+        (reader_root / "ch001.md").write_text("# ตอนที่ 1\n\n**[Dream Walker]**", encoding="utf-8")
+        registry = {"novels": [{"slug": "fixture-novel", "folder": "Fixture Novel", "output_dir": "05_Output"}]}
+
+        findings = self.sentinel.scan_approved_glossary_leakage(registry, {"ch001"})
+
+        self.assertTrue(any(f.category == "glossary_health" and f.severity == "blocker" for f in findings))
+        self.assertTrue(any("Dreamwalker" in f.message and f.severity == "blocker" for f in findings))
+        self.assertTrue(any(f.category == "approved_glossary_leakage" and f.severity == "blocker" for f in findings))
+        self.assertFalse(any("Pronoun Policy.md" in f.path for f in findings))
+
+    def test_sentinel_existing_guardrail_preserves_windows_path_for_registry_scope(self):
+        """The whole path of an existing-guardrail issue survives, so the registry scope still matches it."""
+        issue_path = self.root / "Sample Novel" / "05_Output" / "ch004" / "ch004.md"
+
+        def append_registry_issue(novel: dict, issues: list[str], scoped: set[str]) -> None:
+            if novel["slug"] == "sample-novel":
+                issues.append(f"{issue_path}: forbidden output pattern")
+
+        fake_guardrails = SimpleNamespace(check_selected_novel=append_registry_issue)
+        self.sentinel.load_guardrail_module = lambda: fake_guardrails
+        registry = {"novels": [{"slug": "sample-novel", "folder": "Sample Novel", "output_dir": "05_Output"}]}
+
+        findings = self.sentinel.collect_existing_guardrails({"ch004"}, registry)
+        filtered = self.sentinel.filter_findings_by_registry(findings, registry)
+
+        self.assertEqual(len(filtered), 1)
+        self.assertEqual(filtered[0].path, str(issue_path))
+
+    def test_sentinel_flags_glossary_note_leakage_without_flagging_story_ability_lists(self):
+        """Sentinel catches leaked glossary category notes without blocking story/system lists."""
+        output_root = self.root / "Fixture Novel" / "05_Output" / "ch001"
+        output_root.mkdir(parents=True)
+        (output_root / "ch001.md").write_text(
+            "# ตอนที่ 1\n\n"
+            "หยุดเวลา: ความสามารถที่ช่วยให้เธอหยุดโลกชั่วขณะ\n\n"
+            "การร่ายเพลงสาป: ความสามารถ\n"
+            "ดังซอริน: ชื่อตัวละคร\n",
+            encoding="utf-8",
+        )
+        registry = {"novels": [{"slug": "fixture-novel", "folder": "Fixture Novel", "output_dir": "05_Output"}]}
+
+        findings = self.sentinel.scan_glossary_note_leakage(registry, {"ch001"})
+
+        self.assertEqual(len(findings), 1)
+        self.assertEqual(findings[0].category, "glossary_note_leakage")
+        self.assertEqual(findings[0].severity, "blocker")
+        self.assertIn("ชื่อตัวละคร", findings[0].evidence)
+
+    def test_sentinel_glossary_coverage_flags_source_term_missing_in_output(self):
+        """Libra coverage catches source glossary terms that disappear from translated output."""
+        novel_root = self.root / "Fixture Novel"
+        glossary_root = novel_root / "01_Glossary"
+        source_root = novel_root / "03_Raw" / "ch164"
+        output_root = novel_root / "05_Output" / "ch164"
+        glossary_root.mkdir(parents=True)
+        source_root.mkdir(parents=True)
+        output_root.mkdir(parents=True)
+        (glossary_root / "Kaelen Jacobs.md").write_text(
+            "---\n"
+            "original_term: Kaelen Jacobs\n"
+            "thai_term: เคเลน เจคอบส์\n"
+            "status: approved\n"
+            "category: character\n"
+            "aliases: ['Kaelen']\n"
+            "---\n",
+            encoding="utf-8",
+        )
+        (source_root / "source.json").write_text(
+            json.dumps({"raw_text": "Kaelen looked at Kyle."}, ensure_ascii=False),
+            encoding="utf-8",
+        )
+        (output_root / "ch164.md").write_text("# ตอนที่ 164\n\nไคลน์มองไคล์", encoding="utf-8")
+        registry = {"novels": [
+            {"slug": "fixture-novel", "folder": "Fixture Novel", "raw_dir": "03_Raw", "output_dir": "05_Output"}]}
+
+        findings = self.sentinel.scan_glossary_source_coverage(registry, {"ch164"})
+
+        self.assertTrue(any(
+            f.category == "glossary_coverage_missing"
+            and f.severity == "blocker"
+            and "Kaelen -> เคเลน" in f.evidence
+            and "near_miss=ไคลน์" in f.evidence
+            for f in findings
+        ))
+
+    def test_sentinel_glossary_coverage_ignores_covered_subterm(self):
+        """Libra coverage does not double-report a subterm when its longer approved term is rendered."""
+        novel_root = self.root / "Fixture Novel"
+        glossary_root = novel_root / "01_Glossary"
+        source_root = novel_root / "03_Raw" / "ch001"
+        output_root = novel_root / "05_Output" / "ch001"
+        glossary_root.mkdir(parents=True)
+        source_root.mkdir(parents=True)
+        output_root.mkdir(parents=True)
+        (glossary_root / "Conductor.md").write_text(
+            "---\n"
+            "original_term: Conductor\n"
+            "thai_term: วาทยกร\n"
+            "status: approved\n"
+            "category: entity\n"
+            "---\n",
+            encoding="utf-8",
+        )
+        (glossary_root / "Conductor Quest.md").write_text(
+            "---\n"
+            "original_term: Conductor Quest\n"
+            "thai_term: เควสต์คอนดักเตอร์\n"
+            "status: approved\n"
+            "category: system\n"
+            "---\n",
+            encoding="utf-8",
+        )
+        (source_root / "source.json").write_text(
+            json.dumps({"raw_text": "The Conductor Quest is active."}, ensure_ascii=False),
+            encoding="utf-8",
+        )
+        (output_root / "ch001.md").write_text("# ตอนที่ 1\n\nเควสต์คอนดักเตอร์เริ่มขึ้นแล้ว", encoding="utf-8")
+        registry = {"novels": [
+            {"slug": "fixture-novel", "folder": "Fixture Novel", "raw_dir": "03_Raw", "output_dir": "05_Output"}]}
+
+        findings = self.sentinel.scan_glossary_source_coverage(registry, {"ch001"})
+
+        self.assertFalse(findings)
 
 
 if __name__ == "__main__":

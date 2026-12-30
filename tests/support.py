@@ -5,10 +5,13 @@ from __future__ import annotations
 import argparse
 from collections.abc import Iterable, Mapping
 import hashlib
+import importlib.util
 import inspect
 import json
 import os
 from pathlib import Path
+import sys
+from types import ModuleType
 import unittest
 
 
@@ -42,6 +45,21 @@ def snapshot(root: Path, *, skip: Path | None = None) -> dict[str, tuple[int, in
             stat = path.lstat()
             files[path.relative_to(root).as_posix()] = (stat.st_size, stat.st_mtime_ns)
     return files
+
+
+def load_script(relative: str) -> ModuleType:
+    """Return a fresh copy of a script, so a test can replace its globals without touching another test."""
+    path = ROOT / relative
+    spec = importlib.util.spec_from_file_location(f"{path.stem}_under_test", path)
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module  # dataclasses look their module up here
+    spec.loader.exec_module(module)
+    return module
+
+
+def environment_without(*prefixes: str) -> dict[str, str]:
+    """Return the environment without the variables that start with one of the prefixes."""
+    return {name: value for name, value in os.environ.items() if not name.startswith(prefixes)}
 
 
 def tree_digest(root: Path) -> dict[str, str]:

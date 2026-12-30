@@ -10,12 +10,12 @@ from pathlib import Path
 import shutil
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from novel_engine import title_tool
 from novel_engine.config import load_app_config
 from novel_engine.providers.base import ProviderRunner
-from novel_engine.types import ProviderResponse
+from novel_engine.types import GlossaryEntry, ProviderResponse, ProviderSpec, StageRouting
 from tests.replay_fixture import write_glossary_term
 from tests.support import PinnedTestCase, ROOT, routed_models, setting_masks
 
@@ -121,6 +121,60 @@ class TitleToolTests(PinnedTestCase):
         self.assertEqual(printed, "")
         self.assertEqual(list(self.novel_root.glob("04_Work/*/title.json")), [])
         self.assert_pinned([("requests", requests), ("outcome", outcome)], self.masks)
+
+
+class TitleToolPartTests(unittest.TestCase):
+    def test_title_glossary_requirements_prefer_longest_overlapping_source_term(self):
+        entries = [
+            GlossaryEntry(original_term="紀元", thai_term="ยุคสมัย", category="term", status="approved"),
+            GlossaryEntry(original_term="長生紀元", thai_term="ยุคอมตะ", category="title", status="approved"),
+            GlossaryEntry(original_term="瘋子", thai_term="ผู้คลั่ง", category="term", status="approved"),
+        ]
+
+        required = title_tool._required_terms_for_title("第2307章 夢的恐怖，長生紀元的瘋子！", entries)
+
+        self.assertEqual([item["original_term"] for item in required], ["長生紀元", "瘋子"])
+
+    def test_title_provider_uses_configured_fallback_after_primary_failure(self):
+        config = Mock()
+        config.workspace.root = Path(".")
+        config.stage_routing_for.return_value = StageRouting(
+            stage="refinement",
+            provider="openrouter",
+            model="primary-model",
+            timeout_seconds=30,
+            retry_max_attempts=1,
+            retry_initial_delay_seconds=0,
+            retry_backoff_multiplier=1,
+            retry_failure_kinds=("nonzero_exit",),
+        )
+        fallback = ProviderSpec(name="gemini", executable=("gemini",))
+        config.provider_for_stage.return_value = ProviderSpec(name="openrouter", executable=("openrouter",))
+        config.fallback_routes_for_stage.return_value = ((fallback, "fallback-model"),)
+        prompt_store = Mock()
+        prompt_store.render.return_value = "title prompt"
+        primary_response = ProviderResponse(
+            provider="openrouter", command=("openrouter",), stdout="", stderr="empty assistant message", returncode=1,
+            model="primary-model", stage="refinement")
+        fallback_response = ProviderResponse(
+            provider="gemini", command=("gemini",), model="fallback-model", stage="refinement",
+            stdout=json.dumps({"titles": [{"chapter_id": "ch001", "thai_title": "บทที่ 1: ผู้เป็นอมตะ"}]},
+                              ensure_ascii=False))
+
+        with patch.object(title_tool, "PromptStore", return_value=prompt_store), patch.object(
+            ProviderRunner, "run_with_retry", side_effect=[primary_response, fallback_response]
+        ) as run:
+            result, provider, model = title_tool._run_title_provider(
+                config=config,
+                prompt_name="title_refinement",
+                stage="refinement",
+                payload={"titles": [{"chapter_id": "ch001", "mandatory_glossary_terms": []}]},
+                glossary_text="none",
+            )
+
+        self.assertEqual(result, {"ch001": "บทที่ 1: ผู้เป็นอมตะ"})
+        self.assertEqual((provider, model), ("gemini", "fallback-model"))
+        self.assertEqual(run.call_count, 2)
 
 
 if __name__ == "__main__":
