@@ -10,6 +10,7 @@ import io
 import json
 import os
 from pathlib import Path
+import pkgutil
 import re
 import shutil
 import tempfile
@@ -18,9 +19,10 @@ import unittest
 from unittest.mock import patch
 
 from novel_engine.config import load_app_config
+from novel_engine.glossary import load_glossary_index
 from novel_engine.providers.base import ProviderRunner
 from novel_engine.replay.engines import load_engine
-from novel_engine.run import batch
+from novel_engine.run import batch, checkpoints
 from novel_engine.run.chapter import (
     ChapterQualityError,
     _repair_refined_source_annotations,
@@ -36,6 +38,7 @@ from tests.replay_fixture import CHAPTERS, NOVEL_FOLDER, scripted_run, write_fix
 from tests.support import PinnedTestCase, ROOT, routed_models, setting_masks
 
 
+CHECKPOINT_HASH = "novel_engine.run.chapter.checkpoint_input_hash"  # where a run looks it up
 OHK_CONFIG = "One Hit Kill Swordmaster/.system/config.yaml"
 
 
@@ -661,19 +664,44 @@ class ExperimentModeTests(FixtureRunTestCase):
         self._check_models(report)
         return report, files
 
+    def _digest_names(self, files: dict[str, str]) -> dict[str, str]:
+        """Name the digests that follow the novel's settings or the workspace path, worked out apart from the run."""
+        config = load_app_config(self.novel / Path(OHK_CONFIG).relative_to(NOVEL_FOLDER))
+        glossary = [entry.to_dict() for entry in load_glossary_index(self.novel / "01_Glossary").values()]
+        promoted = json.loads(files["experiment_glossary_approved.json"])
+        return {
+            checkpoints.pipeline_prompt_digest(config): "<HASH of prompts and settings>",
+            checkpoints.digest(glossary): "<HASH of the glossary>",
+            checkpoints.digest([*glossary, *promoted]): "<HASH of the glossary with the promoted term>",
+            **{checkpoints.digest(json.loads(files[f"{chapter_id}/refined_checkpoint.json"])["draft"]):
+               f"<HASH of refined {chapter_id}>" for chapter_id in CHAPTERS},
+        }
+
     def test_experiment_mode_writes_the_same_report_as_the_old_engine(self):
-        report, files = self._run()
+        hashed = []  # (what a stage's input hash was made from, the hash)
+        make_hash = pkgutil.resolve_name(CHECKPOINT_HASH)
+
+        def record_hash(**inputs):
+            hashed.append((inputs, make_hash(**inputs)))
+            return hashed[-1][1]
+
+        with patch(CHECKPOINT_HASH, record_hash):
+            report, files = self._run()
         self.assertEqual((report["status"], report["error"][:20]), ("blocked", "ChapterQualityError:"))
         self.assertEqual(report["experiment_glossary_promoted_terms"], ["lantern"])
         self.assertEqual(report["metrics"]["calls_by_stage"],
                          {"literal_translation": 2, "refinement": 2, "qa_judge": 3, "term_harvest": 1})  # a FAIL asks twice
         self.assertIn("ch001/ch001.md", files)
-        # The checkpoints hold input hashes that cover the novel's settings: pin the files without them.
+        # The input hashes cover the novel's settings: pin what each is made from, and the files without them.
         hashes = [found for text in files.values() for found in re.findall(r'"input_hash": "([0-9a-f]{64})"', text)]
+        self.assertCountEqual(hashes, [input_hash for _, input_hash in hashed])
         self.assertEqual(len(hashes), 8)
         self.assertEqual(len(set(hashes)), 8)  # no two checkpoints have the same inputs
         self.assertEqual(self._run(), (report, files))  # the same inputs give the same hashes
-        self.assert_pinned([("report", report), *files.items()], {**self._masks(), **dict.fromkeys(hashes, "<INPUT HASH>")})
+        names = self._digest_names(files)
+        self.assertEqual(len(names), 5)
+        self.assert_pinned([("report", report), *files.items(), ("hash inputs", [inputs for inputs, _ in hashed])],
+                           {**self._masks(), **names, **dict.fromkeys(hashes, "<INPUT HASH>")})
 
 
 if __name__ == "__main__":

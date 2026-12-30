@@ -6502,6 +6502,78 @@
   "ch002/qa_checkpoint.json": "{\n  \"input_hash\": \"<INPUT HASH>\",\n  \"report\": {\n    \"block_id\": \"ch002-assembled\",\n    \"chapter_id\": \"ch002\",\n    \"feedback\": \"FAIL: meaning changed.\",\n    \"findings\": [\n      {\n        \"code\": \"ai_judge\",\n        \"details\": \"\",\n        \"message\": \"FAIL: meaning changed.\",\n        \"metadata\": {},\n        \"severity\": \"warning\",\n        \"source_span\": \"\"\n      }\n    ],\n    \"judge_provider\": \"opencode_go\",\n    \"metadata\": {\n      \"duration_seconds\": 0.0,\n      \"finished_at\": \"\",\n      \"model\": \"<MODEL>\",\n      \"qa_adjudication_failures\": [\n        \"opencode_go: QA rejected draft: FAIL: meaning changed.\"\n      ],\n      \"qa_fallback_used\": true,\n      \"qa_primary_failures\": [\n        \"opencode_go: QA rejected draft: FAIL: meaning changed.\"\n      ],\n      \"qa_route_index\": 1,\n      \"started_at\": \"\"\n    },\n    \"passed\": false,\n    \"retry_count\": 0\n  },\n  \"stage\": \"qa_judge\"\n}\n",
   "ch002/refined_checkpoint.json": "{\n  \"draft\": {\n    \"block_id\": \"ch002-assembled\",\n    \"chapter_id\": \"ch002\",\n    \"metadata\": {\n      \"duration_seconds\": 0.0,\n      \"finished_at\": \"\",\n      \"model\": \"<MODEL>\",\n      \"refinement_fallback_used\": false,\n      \"refinement_route_index\": 0,\n      \"started_at\": \"\"\n    },\n    \"provider\": \"opencode_go\",\n    \"refined_text\": \"ฝนตกบนหลังคา\\n\\nคนเฝ้าปิดหน้าต่าง\",\n    \"source_text\": \"Rain fell on the roof.\\n\\nThe keeper closed the window.\",\n    \"style_profile\": \"<STYLE>\"\n  },\n  \"input_hash\": \"<INPUT HASH>\",\n  \"stage\": \"refinement\"\n}\n",
   "experiment_glossary_approved.json": "[\n  {\n    \"aliases\": [],\n    \"category\": \"term\",\n    \"description\": \"\",\n    \"file_name\": \"\",\n    \"metadata\": {\n      \"experiment_only\": true,\n      \"first_seen_chapter\": \"ch001\"\n    },\n    \"notes\": \"Experiment-only approval from source/final evidence review.\",\n    \"novel\": \"\",\n    \"original_term\": \"lantern\",\n    \"rejected_variants\": [],\n    \"related\": [],\n    \"source_language\": \"en\",\n    \"status\": \"approved\",\n    \"thai_term\": \"โคม\"\n  }\n]\n",
+  "hash inputs": [
+   {
+    "glossary_hash": "<HASH of the glossary>",
+    "prompt_hash": "<HASH of prompts and settings>",
+    "source_hash": "022b11d95ed03a82250939a67c40f862a6154aeafbe67d4a22ea888db6b4db74",
+    "stage": "literal_translation"
+   },
+   {
+    "dependencies": {
+     "literal_hash": "6a1ddf5249c67e97aad9813db7d42297c0be4b490d7f738b2ff472b2f4432f7c",
+     "output_title": "บทที่ 1: ตะเกียง"
+    },
+    "glossary_hash": "<HASH of the glossary>",
+    "prompt_hash": "<HASH of prompts and settings>",
+    "source_hash": "022b11d95ed03a82250939a67c40f862a6154aeafbe67d4a22ea888db6b4db74",
+    "stage": "refinement"
+   },
+   {
+    "dependencies": {
+     "literal_hash": "6a1ddf5249c67e97aad9813db7d42297c0be4b490d7f738b2ff472b2f4432f7c",
+     "refined_hash": "<HASH of refined ch001>"
+    },
+    "glossary_hash": "<HASH of the glossary>",
+    "prompt_hash": "<HASH of prompts and settings>",
+    "source_hash": "022b11d95ed03a82250939a67c40f862a6154aeafbe67d4a22ea888db6b4db74",
+    "stage": "qa_judge"
+   },
+   {
+    "dependencies": {
+     "refined_hash": "<HASH of refined ch001>"
+    },
+    "glossary_hash": "<HASH of the glossary>",
+    "prompt_hash": "<HASH of prompts and settings>",
+    "source_hash": "022b11d95ed03a82250939a67c40f862a6154aeafbe67d4a22ea888db6b4db74",
+    "stage": "formatting"
+   },
+   {
+    "dependencies": {
+     "formatted_hash": "a99c88dc2394ebd2ac8dca1e8dd57e43882889cafeba0a0cb4cccfd430d3003b"
+    },
+    "glossary_hash": "<HASH of the glossary>",
+    "prompt_hash": "<HASH of prompts and settings>",
+    "source_hash": "022b11d95ed03a82250939a67c40f862a6154aeafbe67d4a22ea888db6b4db74",
+    "stage": "term_harvest"
+   },
+   {
+    "glossary_hash": "<HASH of the glossary with the promoted term>",
+    "prompt_hash": "<HASH of prompts and settings>",
+    "source_hash": "08e68144249641cdc0ef06c30d251dfda5d8ab5c739465e60d48071fff0aa539",
+    "stage": "literal_translation"
+   },
+   {
+    "dependencies": {
+     "literal_hash": "6833a8bd19d94c803bebcfc091fdddd4f4dd8af734c938c7b699f502efaf9969",
+     "output_title": "บทที่ 2: สายฝน"
+    },
+    "glossary_hash": "<HASH of the glossary with the promoted term>",
+    "prompt_hash": "<HASH of prompts and settings>",
+    "source_hash": "08e68144249641cdc0ef06c30d251dfda5d8ab5c739465e60d48071fff0aa539",
+    "stage": "refinement"
+   },
+   {
+    "dependencies": {
+     "literal_hash": "6833a8bd19d94c803bebcfc091fdddd4f4dd8af734c938c7b699f502efaf9969",
+     "refined_hash": "<HASH of refined ch002>"
+    },
+    "glossary_hash": "<HASH of the glossary with the promoted term>",
+    "prompt_hash": "<HASH of prompts and settings>",
+    "source_hash": "08e68144249641cdc0ef06c30d251dfda5d8ab5c739465e60d48071fff0aa539",
+    "stage": "qa_judge"
+   }
+  ],
   "report": {
    "chapters": [
     {
@@ -7187,6 +7259,7 @@
      "system_prompt_sha256": "42deacb6af2fb48e9792ed989abda20b16b106c1cf696ef58ecea6151d18142a"
     },
     {
+     "prompt": "Polish this complete Thai chapter without summarizing, omitting passages, inventing facts, or replacing text with omission placeholders. Preserve established names and numbers. Return only the chapter with readable paragraphs and its dialogue, thoughts, sound effects, and game UI intact.\n\nNovel voice:\n<VOICE>\n\nKeep clearly marked translator notes, author notes, chat labels and other non-narrative text when present in the source. Use scene context rather than word-by-word rules.\nChapter-relevant approved terms: keeper=คนเฝ้า (term)\nFeedback, if any: none\n\nAUTHORITATIVE THAI TITLE (may be empty): บทที่ 1: ตะเกียง\nIf the source has a leading chapter heading and a Thai title is supplied above,\nuse that exact Thai title as a separate plain first line, without # or decoration.\nDo not retranslate it, delete the next section marker, or add a body heading when\nthe source has none. The assembler supplies the final H1 after QA.\n\nORIGINAL SOURCE (meaning authority; correct draft errors against this, not by invention):\nThe keeper lit a lantern.\n\nHe walked down to the river.\n\nTHAI DRAFT:\nคนเฝ้าจุดโคม\n\nเขาเดินลงไปที่แม่น้ำ\n",
      "provider": "opencode_go",
      "stage": "refinement",
      "system_prompt_sha256": "42deacb6af2fb48e9792ed989abda20b16b106c1cf696ef58ecea6151d18142a"
@@ -7221,6 +7294,7 @@
      "system_prompt_sha256": "42deacb6af2fb48e9792ed989abda20b16b106c1cf696ef58ecea6151d18142a"
     },
     {
+     "prompt": "Polish this complete Thai chapter without summarizing, omitting passages, inventing facts, or replacing text with omission placeholders. Preserve established names and numbers. Return only the chapter with readable paragraphs and its dialogue, thoughts, sound effects, and game UI intact.\n\nNovel voice:\n<VOICE>\n\nKeep clearly marked translator notes, author notes, chat labels and other non-narrative text when present in the source. Use scene context rather than word-by-word rules.\nChapter-relevant approved terms: keeper=คนเฝ้า (term)\nFeedback, if any: none\n\nAUTHORITATIVE THAI TITLE (may be empty): บทที่ 2: สายฝน\nIf the source has a leading chapter heading and a Thai title is supplied above,\nuse that exact Thai title as a separate plain first line, without # or decoration.\nDo not retranslate it, delete the next section marker, or add a body heading when\nthe source has none. The assembler supplies the final H1 after QA.\n\nORIGINAL SOURCE (meaning authority; correct draft errors against this, not by invention):\nRain fell on the roof.\n\nThe keeper closed the window.\n\nTHAI DRAFT:\nฝนตกบนหลังคา\n\nคนเฝ้าปิดหน้าต่าง\n",
      "provider": "opencode_go",
      "stage": "refinement",
      "system_prompt_sha256": "42deacb6af2fb48e9792ed989abda20b16b106c1cf696ef58ecea6151d18142a"
@@ -7260,11 +7334,13 @@
      "system_prompt_sha256": "42deacb6af2fb48e9792ed989abda20b16b106c1cf696ef58ecea6151d18142a"
     },
     {
+     "prompt": "Polish this complete Thai chapter without summarizing, omitting passages, inventing facts, or replacing text with omission placeholders. Preserve established names and numbers. Return only the chapter with readable paragraphs and its dialogue, thoughts, sound effects, and game UI intact.\n\nNovel voice:\n<VOICE>\n\nKeep clearly marked translator notes, author notes, chat labels and other non-narrative text when present in the source. Use scene context rather than word-by-word rules.\nChapter-relevant approved terms: keeper=คนเฝ้า (term)\nFeedback, if any: none\n\nAUTHORITATIVE THAI TITLE (may be empty): บทที่ 1: ตะเกียง\nIf the source has a leading chapter heading and a Thai title is supplied above,\nuse that exact Thai title as a separate plain first line, without # or decoration.\nDo not retranslate it, delete the next section marker, or add a body heading when\nthe source has none. The assembler supplies the final H1 after QA.\n\nORIGINAL SOURCE (meaning authority; correct draft errors against this, not by invention):\nThe keeper lit a lantern.\n\nHe walked down to the river.\n\nTHAI DRAFT:\nคนเฝ้าจุดโคม\n\nเขาเดินลงไปที่แม่น้ำ\n",
      "provider": "opencode_go",
      "stage": "refinement",
      "system_prompt_sha256": "42deacb6af2fb48e9792ed989abda20b16b106c1cf696ef58ecea6151d18142a"
     },
     {
+     "prompt": "Polish this complete Thai chapter without summarizing, omitting passages, inventing facts, or replacing text with omission placeholders. Preserve established names and numbers. Return only the chapter with readable paragraphs and its dialogue, thoughts, sound effects, and game UI intact.\n\nNovel voice:\n<VOICE>\n\nKeep clearly marked translator notes, author notes, chat labels and other non-narrative text when present in the source. Use scene context rather than word-by-word rules.\nChapter-relevant approved terms: keeper=คนเฝ้า (term)\nFeedback, if any: Previous refinement route failed: opencode_go: Provider 'opencode_go' returned unusable output (truncated_output). คนเฝ้าจุดโคม  เขา finish_reason=length.. Preserve every source passage.\n\nAUTHORITATIVE THAI TITLE (may be empty): บทที่ 1: ตะเกียง\nIf the source has a leading chapter heading and a Thai title is supplied above,\nuse that exact Thai title as a separate plain first line, without # or decoration.\nDo not retranslate it, delete the next section marker, or add a body heading when\nthe source has none. The assembler supplies the final H1 after QA.\n\nORIGINAL SOURCE (meaning authority; correct draft errors against this, not by invention):\nThe keeper lit a lantern.\n\nHe walked down to the river.\n\nTHAI DRAFT:\nคนเฝ้าจุดโคม\n\nเขาเดินลงไปที่แม่น้ำ\n",
      "provider": "opencode_go",
      "stage": "refinement",
      "system_prompt_sha256": "42deacb6af2fb48e9792ed989abda20b16b106c1cf696ef58ecea6151d18142a"
@@ -7299,6 +7375,7 @@
      "system_prompt_sha256": "42deacb6af2fb48e9792ed989abda20b16b106c1cf696ef58ecea6151d18142a"
     },
     {
+     "prompt": "Polish this complete Thai chapter without summarizing, omitting passages, inventing facts, or replacing text with omission placeholders. Preserve established names and numbers. Return only the chapter with readable paragraphs and its dialogue, thoughts, sound effects, and game UI intact.\n\nNovel voice:\n<VOICE>\n\nKeep clearly marked translator notes, author notes, chat labels and other non-narrative text when present in the source. Use scene context rather than word-by-word rules.\nChapter-relevant approved terms: keeper=คนเฝ้า (term)\nFeedback, if any: none\n\nAUTHORITATIVE THAI TITLE (may be empty): บทที่ 2: สายฝน\nIf the source has a leading chapter heading and a Thai title is supplied above,\nuse that exact Thai title as a separate plain first line, without # or decoration.\nDo not retranslate it, delete the next section marker, or add a body heading when\nthe source has none. The assembler supplies the final H1 after QA.\n\nORIGINAL SOURCE (meaning authority; correct draft errors against this, not by invention):\nRain fell on the roof.\n\nThe keeper closed the window.\n\nTHAI DRAFT:\nฝนตกบนหลังคา\n\nคนเฝ้าปิดหน้าต่าง\n",
      "provider": "opencode_go",
      "stage": "refinement",
      "system_prompt_sha256": "42deacb6af2fb48e9792ed989abda20b16b106c1cf696ef58ecea6151d18142a"

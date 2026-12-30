@@ -46,7 +46,6 @@ from tests.support import (
 HGD, IRS, OHK, DSE = ("horror-game-developer", "infinite-regressor-stories",
                       "one-hit-kill-swordmaster", "deep-sea-embers")
 STAGE_CONFIG = ROOT / "One Hit Kill Swordmaster/.system/config.yaml"
-SHARED_ROOT = (paths, "CODE_ROOT")  # what holds the root of the shared prompts
 
 
 def attempt(function, root: Path | None = None):
@@ -411,7 +410,7 @@ class PortedFunctionTests(PinnedTestCase):
         novel_root = root / NOVEL_FOLDER
         settings = novel_root / STAGE_CONFIG.parent.name
         config = new_config.load_app_config(settings / STAGE_CONFIG.name)
-        with patch.object(*SHARED_ROOT, root):
+        with patch.object(paths, "CODE_ROOT", root):
             digests = [new_cp.pipeline_prompt_digest(config)]
             self.assertEqual(new_cp.pipeline_prompt_digest(config), digests[0])
             for path in (*(root / "prompts/lean" / f"{name}.md"
@@ -463,15 +462,16 @@ class PortedFunctionTests(PinnedTestCase):
         def answer_request(runner, request, **_options):
             requests.append(request.to_dict())
             return new_types.ProviderResponse(provider=runner.spec.name, command=(), model=request.model,
-                                          stdout=answers[("first", "second").index(request.model)])
+                                              stdout=answers[("first", "second").index(request.model)])
 
         spec = config.providers["opencode_go"]
         block = new_types.TextBlock(block_id="b", chapter_id="ch001", source_text="The keeper went home.", source_language="en")
         common = {"config": config, "block": block, "glossary_subset": [], "style_profile_key": config.default_style_profile,
                   "literal_draft": new_types.LiteralDraft(block_id="b", chapter_id="ch001", source_text=block.source_text,
-                                                      sentence_pairs=(new_types.LiteralSentencePair(block.source_text, thai),))}
+                                                          sentence_pairs=(new_types.LiteralSentencePair(block.source_text, thai),))}
         refined = new_types.RefinedDraft(block_id="b", chapter_id="ch001", refined_text=thai)
-        call = {"literal": lambda: new_routes.run_literal(config, block), "refine": lambda: new_routes.run_refinement(**common, output_title="ชื่อ"),
+        call = {"literal": lambda: new_routes.run_literal(config, block),
+                "refine": lambda: new_routes.run_refinement(**common, output_title="ชื่อ"),
                 "qa": lambda: new_routes.run_qa(**common, refined_draft=refined)}[stage]
         with patch.object(type(config), "stage_routing_for", return_value=new_types.StageRouting(
             stage=stage, provider=spec.name, model="first",
@@ -560,13 +560,13 @@ class PortedFunctionTests(PinnedTestCase):
             return new_types.ProviderResponse(provider="demo", command=(), stdout=answer, model=request.model)
 
         draft = new_types.LiteralDraft(block_id="b", chapter_id="ch001", source_text=source,
-                                   sentence_pairs=tuple(new_types.LiteralSentencePair(source, line)
-                                                        for line in literal.splitlines()))
+                                       sentence_pairs=tuple(new_types.LiteralSentencePair(source, line)
+                                                            for line in literal.splitlines()))
         common = {
             "config": config,
             "block": new_types.TextBlock(block_id="b", chapter_id="ch001", source_text=source, source_language="en"),
             "glossary_subset": [new_types.GlossaryEntry(original_term="keeper", thai_term="คนเฝ้า", category="role",
-                                                    rejected_variants=("ผู้ดูแล",)),
+                                                        rejected_variants=("ผู้ดูแล",)),
                                 new_types.GlossaryEntry(original_term="wall", thai_term="", category="")],
             "provider_runner": SimpleNamespace(spec=SimpleNamespace(name="demo"), run_with_retry=answer_request),
             "model": "m",

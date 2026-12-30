@@ -58,7 +58,10 @@ def pinned(test_id: str) -> dict:
 def storable(value, masks: Mapping[str, str]):
     """Return the value as the stored file holds it: plain JSON, texts masked, a long text as its digest."""
     if isinstance(value, dict):
-        return {storable(str_key(key), masks): storable(item, masks) for key, item in value.items()}
+        stored = {storable(str_key(key), masks): storable(item, masks) for key, item in value.items()}
+        if len(stored) != len(value):
+            raise ValueError(f"Two keys look the same once masked: {sorted(value)}")
+        return stored
     if isinstance(value, (list, tuple)):
         return [storable(item, masks) for item in value]
     if isinstance(value, (str, Path)):

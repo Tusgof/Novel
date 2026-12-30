@@ -83,7 +83,6 @@ CAPTURES = {
             looks_like_irs_english_title=pipeline._looks_like_irs_english_title,
             _TDU_REPAIR_RULES=lean._TDU_REPAIR_RULES, _TDU_CHAPTER_REPAIR_RULES=lean._TDU_CHAPTER_REPAIR_RULES,
             apply_tdu_repairs=lean._apply_tdu_repairs),
-        "SHARED_ROOT": (lean, "ROOT"),
         "new_prompts": prompts,
         "new_source": SimpleNamespace(load_chapter_source_and_blocks=pipeline._load_chapter_source_and_blocks),
         "new_titles": SimpleNamespace(resolve_chapter_output_title=pipeline._resolve_chapter_output_title),
@@ -135,6 +134,8 @@ CAPTURES = {
     )}),
     "test_engine_run": ({
         "load_engine": load_old_engine, "load_app_config": config.load_app_config,
+        "load_glossary_index": lean.load_glossary_index, "CHECKPOINT_HASH": "novel_pipeline.lean._checkpoint_input_hash",
+        "checkpoints": SimpleNamespace(digest=lean._digest, pipeline_prompt_digest=lean._pipeline_prompt_digest),
     }, {
         "ErrorPathTests": (
             "test_a_missing_sentinel_blocks_the_run_and_promotes_nothing",
@@ -165,7 +166,10 @@ CAPTURES = {
 
 @contextlib.contextmanager
 def new_engine_forbidden():
-    """Fail when code of novel_engine runs, apart from the replay harness, which drives either engine."""
+    """Fail when code of novel_engine runs, apart from the replay harness, which drives either engine.
+
+    This sees calls in this thread only: a constant read from the new engine would go unnoticed.
+    """
     reached = set()
 
     def watch(frame, event, _argument):

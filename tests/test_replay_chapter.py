@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from collections import Counter
+import json
 import os
 from pathlib import Path
 import shutil
@@ -19,7 +20,7 @@ from novel_engine.replay.sandbox import build_sandbox, commit_before
 from novel_pipeline import lean
 from novel_pipeline.config import load_app_config
 from tests.replay_fixture import NOVEL_FOLDER, build_recorded_fixture, write_glossary_term
-from tests.support import CONFIGS, PinnedTestCase, ROOT, routed_models, snapshot
+from tests.support import CONFIGS, PinnedTestCase, ROOT, routed_models, setting_masks, snapshot
 
 
 class TemporaryDirectoryTestCase(unittest.TestCase):
@@ -232,12 +233,20 @@ class ChapterReplayTests(TemporaryDirectoryTestCase):
 
 
 class NewEngineReplayTests(TemporaryDirectoryTestCase, PinnedTestCase):
+    def _trace_dir(self, fixture):
+        return fixture.data_root / fixture.novel_folder / "04_Work/_lean_runs" / fixture.run_id / "trace"
+
+    def _recorded_prompts(self, fixture):
+        """Return every prompt of the recorded run by its hash."""
+        requests = [json.loads(path.read_text(encoding="utf-8"))["request"]
+                    for path in self._trace_dir(fixture).rglob("*.json")]
+        return {request["user_prompt_sha256"]: request["user_prompt"] for request in requests}
+
     def _replay(self, engine, fixture, chapter_id, name):
         dest = self.tmp / name / chapter_id
         sandbox = build_sandbox(data_root=fixture.data_root, code_root=ROOT, novel_folder=fixture.novel_folder,
                                 chapter_ids=[chapter_id], dest=dest / "ws")
-        trace_dir = fixture.data_root / fixture.novel_folder / "04_Work/_lean_runs" / fixture.run_id / "trace"
-        return replay_chapter(engine=engine, sandbox=sandbox, trace_dir=trace_dir,
+        return replay_chapter(engine=engine, sandbox=sandbox, trace_dir=self._trace_dir(fixture),
                               run_id=fixture.run_id, chapter_id=chapter_id, novel_id=fixture.novel_id,
                               out_dir=dest / "out").to_dict()
 
@@ -247,6 +256,7 @@ class NewEngineReplayTests(TemporaryDirectoryTestCase, PinnedTestCase):
         cases = []
         for name, truncated_stage in (("plain", None), ("retried", "refinement")):
             fixture = build_recorded_fixture(self.tmp / name / "data", engine, truncated_stage=truncated_stage)
+            prompts = self._recorded_prompts(fixture)
             statuses = {}
             for chapter_id in fixture.chapter_ids:
                 outcome = self._replay(engine, fixture, chapter_id, name)
@@ -257,19 +267,19 @@ class NewEngineReplayTests(TemporaryDirectoryTestCase, PinnedTestCase):
                 statuses[chapter_id] = outcome["status"]
                 asked = Counter()
                 for item in outcome["served"]:
-                    # The novel's settings decide the model and its voice is in the refinement prompt, so neither
-                    # is pinned. A replayable outcome already means that every prompt was the recorded one.
+                    # The novel's settings decide the model. Its voice is in the refinement prompt, so that prompt
+                    # is pinned as text with the voice masked, not as a hash.
                     stage = item["stage"]
                     routes = routed_models(config, {"term_harvest": "term_extraction"}.get(stage, stage))
                     self.assertEqual(item.pop("model"), routes[asked[stage]])
                     asked[stage] += 1
                     if stage == "refinement":
-                        self.assertTrue(item.pop("prompt_sha256"))
+                        item["prompt"] = prompts[item.pop("prompt_sha256")]
                 cases.append((f"{name} {chapter_id}", {key: outcome[key] for key in (
                     "replayable", "reason", "status", "error", "sentinel_counts", "served", "staged_sha256",
                     "unused_records")}))
             self.assertEqual(statuses, {"ch001": "promoted", "ch002": "quarantined"})
-        self.assert_pinned(cases)
+        self.assert_pinned(cases, setting_masks(config))
 
 
 class SandboxTests(TemporaryDirectoryTestCase):
