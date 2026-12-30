@@ -18,13 +18,37 @@ ID_KEYS = ("novel_id", "run_id", "chapter_id")
 HARNESS_ERROR = "harness_error"
 
 
-def _replayable_chapters(reference_dir: Path) -> list[dict]:
-    """Return the IDs of the chapters to compare, none when the summary is missing or unreadable."""
+def _read_json(path: Path) -> object:
+    """Return the file's content, or None when it is missing or not JSON."""
     try:
-        summary = json.loads((reference_dir / "summary.json").read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return []
-    return [{key: entry[key] for key in ID_KEYS} for entry in summary["chapters"] if entry["replayable"]]
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):  # ValueError covers both bad JSON and bad UTF-8
+        return None
+
+
+def _listed_chapters(reference_dir: Path) -> list[dict] | None:
+    """Return the IDs of the chapters the summary calls replayable, or None when it is missing or unreadable."""
+    summary = _read_json(reference_dir / "summary.json")
+    entries = summary.get("chapters") if isinstance(summary, dict) else None
+    if not isinstance(entries, list) or not all(
+            isinstance(entry, dict) and isinstance(entry.get("replayable"), bool)
+            and all(isinstance(entry.get(key), str) for key in ID_KEYS) for entry in entries):
+        return None
+    return [{key: entry[key] for key in ID_KEYS} for entry in entries if entry["replayable"]]
+
+
+def _unlisted_chapters(reference_dir: Path, listed: list[dict]) -> list[dict]:
+    """Return the IDs of the stored chapters missing from ``listed``, as after a build limited to one novel.
+
+    Leaves out those that say they are not replayable; an unreadable one may have been.
+    """
+    unlisted = []
+    for path in sorted(reference_dir.glob("*/*/*/chapter.json")):
+        ids = dict(zip(ID_KEYS, path.parent.relative_to(reference_dir).parts))
+        stored = _read_json(path)
+        if ids not in listed and not (isinstance(stored, dict) and stored.get("replayable") is False):
+            unlisted.append(ids)
+    return unlisted
 
 
 def _read_reference(chapter_dir: Path, ids: dict) -> dict | None:
@@ -32,10 +56,7 @@ def _read_reference(chapter_dir: Path, ids: dict) -> dict | None:
 
     An outcome that is not replayable proves nothing: the candidate may fail the same way.
     """
-    try:
-        stored = json.loads((chapter_dir / "chapter.json").read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return None
+    stored = _read_json(chapter_dir / "chapter.json")
     usable = (
         isinstance(stored, dict)
         and all(key in stored for key in COMPARED_KEYS)
@@ -84,7 +105,8 @@ def compare_candidate(
     """Replay every replayable reference chapter from the inputs its reference used.
 
     Returns the summary written to ``<out_root>/candidate``. It names what differs but
-    quotes nothing; the candidate's chapter.json files hold the details.
+    quotes nothing; the candidate's chapter.json files hold the details. A stored chapter
+    that the reference summary leaves out is a mismatch, so a partial comparison cannot pass.
     """
     engine = load_engine(engine_name)
     out_root = out_root.resolve()
@@ -95,7 +117,9 @@ def compare_candidate(
     summary_path = candidate_dir / "summary.json"
     summary_path.unlink(missing_ok=True)  # an earlier verdict must not outlive a comparison that fails
 
-    chapters = _replayable_chapters(reference_dir)
+    listed = _listed_chapters(reference_dir)
+    chapters = listed or []
+    unlisted = _unlisted_chapters(reference_dir, chapters)
     runs = {(run.novel_id, run.run_id): run for run in discover(data_root)} if chapters else {}
     matched, mismatches = 0, []
     for ids in chapters:
@@ -107,6 +131,9 @@ def compare_candidate(
             mismatches.append({**ids, **difference})
         else:
             matched += 1
-    summary = {"compared": len(chapters), "matched": matched, "mismatches": mismatches}
+    mismatches += [{**ids, "keys": ["not_in_summary"]} for ids in unlisted]
+    summary = {"compared": len(chapters) + len(unlisted), "matched": matched, "mismatches": mismatches}
+    if listed is None:
+        summary["reference_summary"] = "missing or unreadable"
     write_json(summary_path, summary)
     return summary

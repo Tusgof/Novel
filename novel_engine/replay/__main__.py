@@ -39,6 +39,8 @@ def _compare(args: argparse.Namespace, out_root: Path) -> int:
     print(f"compared: {summary['compared']}")
     print(f"matched: {summary['matched']}")
     print(f"mismatches: {len(mismatches)}")
+    if "reference_summary" in summary:
+        print(f"reference summary: {summary['reference_summary']}")
     for item in mismatches:
         error_type = f" ({item['error_type']})" if "error_type" in item else ""
         print(f"  {item['novel_id']} {item['run_id']} {item['chapter_id']}: {', '.join(item['keys'])}{error_type}")

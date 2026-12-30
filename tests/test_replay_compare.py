@@ -37,14 +37,19 @@ class CompareTests(unittest.TestCase):
         self.candidate = self.out / "candidate" / self.fixture.novel_id / self.fixture.run_id
         self._build()
 
-    def _build(self, tracked_at="worktree"):
-        return build_reference(data_root=self.data_root, code_root=ROOT, out_root=self.out, tracked_at=tracked_at)
+    def _build(self, tracked_at="worktree", novels=None):
+        summary = build_reference(
+            data_root=self.data_root, code_root=ROOT, out_root=self.out, tracked_at=tracked_at, novels=novels)
+        # Counted from the files the builder left, before a test damages any of them.
+        self.replayable_on_disk = sum(
+            json.loads(path.read_text(encoding="utf-8"))["replayable"]
+            for path in (self.out / "reference").rglob("chapter.json"))
+        return summary
 
-    def _compare(self, **kwargs):
+    def _compare(self, *, expected=None):
         """Compare, and check what must hold for every comparison."""
-        listed = json.loads((self.out / "reference/summary.json").read_text(encoding="utf-8"))["chapters"]
-        summary = compare_candidate(data_root=self.data_root, code_root=ROOT, out_root=self.out, **kwargs)
-        self.assertEqual(summary["compared"], sum(item["replayable"] for item in listed))
+        summary = compare_candidate(data_root=self.data_root, code_root=ROOT, out_root=self.out)
+        self.assertEqual(summary["compared"], self.replayable_on_disk if expected is None else expected)
         self.assertEqual(summary["matched"] + len(summary["mismatches"]), summary["compared"])
         self.assertEqual(json.loads((self.out / "candidate/summary.json").read_text(encoding="utf-8")), summary)
         self.assertEqual(list((self.out / "work").iterdir()), [])
@@ -132,24 +137,70 @@ class CompareTests(unittest.TestCase):
     def test_empty_reference_fails(self):
         empty_root, empty_out = self.tmp / "empty", self.tmp / "empty-out"
         empty_root.mkdir()
-        with redirect_stdout(io.StringIO()):
+        printed = io.StringIO()
+        with redirect_stdout(printed):
             self.assertEqual(main(["compare", "--data-root", str(empty_root), "--out", str(empty_out)]), 4)
+        self.assertIn("compared: 0\n", printed.getvalue())
+        self.assertIn("reference summary: missing or unreadable\n", printed.getvalue())
         self.assertFalse((empty_out / "reference").exists())
 
     def test_without_a_replayable_chapter_an_earlier_verdict_is_replaced(self):
         self.assertEqual(self._main()[0], 0)
+        shutil.rmtree(self.run_dir / "trace")
+        self._build()
+        self.assertEqual(self._main(), (4, "compared: 0\nmatched: 0\nmismatches: 0\n"))
+        self.assertEqual(self._compare(), {"compared": 0, "matched": 0, "mismatches": []})
+
+    def test_an_unreadable_summary_fails_with_a_message(self):
+        self.assertEqual(self._main()[0], 0)
         summary_path = self.out / "reference/summary.json"
         listed = json.loads(summary_path.read_text(encoding="utf-8"))["chapters"]
-        unreplayable = json.dumps({"chapters": [{**item, "replayable": False} for item in listed]})
-        for content in (unreplayable, '{"chapters": []}', "{", None):
+        no_verdict = {key: value for key, value in listed[0].items() if key != "replayable"}
+        shapes = ({}, [], {"chapters": None}, {"chapters": ["ch001"]}, {"chapters": [no_verdict]},
+                  {"chapters": [{**listed[0], "chapter_id": None}, listed[1]]})
+        for content in ("{", *map(json.dumps, shapes), None):
             with self.subTest(content=content):
                 if content is None:
                     summary_path.unlink()
                 else:
                     summary_path.write_text(content, encoding="utf-8")
-                self.assertEqual(self._main()[0], 4)
-                stored = json.loads((self.out / "candidate/summary.json").read_text(encoding="utf-8"))
-                self.assertEqual(stored, {"compared": 0, "matched": 0, "mismatches": []})
+                code, printed = self._main()
+                self.assertEqual(code, 4)
+                self.assertIn("reference summary: missing or unreadable\n", printed)
+                self.assertEqual([item["keys"] for item in self._compare()["mismatches"]], [["not_in_summary"]] * 2)
+
+    def test_a_reference_narrowed_to_one_novel_is_refused(self):
+        shutil.copytree(self.novel_root, self.data_root / "Second Novel")
+        (self.data_root / "00_Config/novel_registry.json").write_text(json.dumps({"novels": [
+            {"slug": self.fixture.novel_id, "folder": self.fixture.novel_folder},
+            {"slug": "second-novel", "folder": "Second Novel"}]}), encoding="utf-8")
+        self._build()
+        self.assertEqual(self.replayable_on_disk, 4)
+        self.assertEqual(self._compare()["mismatches"], [])
+        self._build(novels=[self.fixture.novel_id])
+        summary = self._compare()
+        self.assertEqual((summary["compared"], summary["matched"]), (4, 2))
+        self.assertEqual(summary["mismatches"], [
+            {**self._mismatch(chapter_id, ["not_in_summary"]), "novel_id": "second-novel"}
+            for chapter_id in self.fixture.chapter_ids])
+        code, printed = self._main()
+        self.assertEqual(code, 4)
+        self.assertIn(f"second-novel {self.fixture.run_id} ch001: not_in_summary", printed)
+
+    def test_a_chapter_the_summary_leaves_out_is_a_mismatch(self):
+        summary_path = self.out / "reference/summary.json"
+        chapters = json.loads(summary_path.read_text(encoding="utf-8"))["chapters"]
+        path = self.reference / "ch001/chapter.json"
+        for case, listed in {"absent": chapters[1:],
+                             "listed as not replayable": [{**chapters[0], "replayable": False}, chapters[1]]}.items():
+            self._edit_json(summary_path, chapters=listed)
+            with self.subTest(case):
+                self.assertEqual(self._compare()["mismatches"], [self._mismatch("ch001", ["not_in_summary"])])
+        stored = json.loads(path.read_text(encoding="utf-8"))
+        path.write_text("{", encoding="utf-8")  # it may have been replayable
+        self.assertEqual(self._compare()["mismatches"], [self._mismatch("ch001", ["not_in_summary"])])
+        path.write_text(json.dumps({**stored, "replayable": False}), encoding="utf-8")
+        self.assertEqual(self._compare(expected=1)["mismatches"], [])
 
     def test_a_failed_comparison_leaves_no_earlier_verdict(self):
         self._compare()
@@ -183,7 +234,8 @@ class CompareTests(unittest.TestCase):
         listed = (self.out / "reference/summary.json").read_text(encoding="utf-8")
         self._build()  # as if stopped before it wrote the new summary
         (self.out / "reference/summary.json").write_text(listed, encoding="utf-8")
-        self.assertEqual([item["keys"] for item in self._compare()["mismatches"]], [["reference_missing"]] * 2)
+        mismatches = self._compare(expected=2)["mismatches"]  # the files hold none, the summary lists two
+        self.assertEqual([item["keys"] for item in mismatches], [["reference_missing"]] * 2)
 
     def test_harness_failure_is_a_mismatch_and_the_other_chapter_is_compared(self):
         self._compare()  # leaves a result that must not survive the failure
@@ -249,9 +301,10 @@ class CompareTests(unittest.TestCase):
         chapters[0]["chapter_id"] = climbing
         self._edit_json(summary_path, chapters=chapters)
         before = snapshot(self.tmp)
-        summary = self._compare()
+        summary = self._compare(expected=3)  # the listed two, and ch001, which is no longer listed
         self.assertEqual(summary["mismatches"], [
-            self._mismatch(climbing, ["harness_error"], error_type="ValueError")])
+            self._mismatch(climbing, ["harness_error"], error_type="ValueError"),
+            self._mismatch("ch001", ["not_in_summary"])])
         self.assertEqual({path.name for path in self.candidate.iterdir()}, {"ch002"})
         self.assertEqual({path: value for path, value in snapshot(self.tmp).items() if path in before}, before)
 
