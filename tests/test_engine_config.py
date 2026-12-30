@@ -185,6 +185,17 @@ class ConfigTests(unittest.TestCase):
         self.assertIsNone(routing.retry_backoff_multiplier)
         self.assertIsNone(routing.retry_failure_kinds)
 
+    def test_stage_routing_parses_ordered_fallbacks(self):
+        routing = StageRouting.from_mapping("refinement", {
+            "provider": "claude", "model": "sonnet", "fallback_provider": "codex", "fallback_model": "gpt-5.4",
+            "fallbacks": [{"provider": "codex", "model": "gpt-5.4"}, {"provider": "qwen", "model": "deepseek-reasoner"}]})
+        self.assertEqual(routing.fallback_provider, "codex")
+        self.assertEqual(routing.fallback_model, "gpt-5.4")
+        self.assertEqual(routing.fallbacks, (
+            {"provider": "codex", "model": "gpt-5.4"},
+            {"provider": "qwen", "model": "deepseek-reasoner"},
+        ))
+
     def test_config_parses_max_command_chars(self):
         self.assertEqual(ProviderSpec.from_mapping("gemini", {"max_command_chars": 1234}).max_command_chars, 1234)
         self.assertEqual(ProviderSpec.from_mapping("gemini", {}).max_command_chars, 24000)

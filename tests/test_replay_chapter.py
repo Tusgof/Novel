@@ -203,6 +203,35 @@ class ChapterReplayTests(TemporaryDirectoryTestCase):
         self.assertNotIn(str(self.tmp), outcome.error)
 
 
+class NewEngineReplayTests(TemporaryDirectoryTestCase):
+    def _replay(self, engine_name, fixture, chapter_id, name):
+        dest = self.tmp / name / engine_name / chapter_id
+        sandbox = build_sandbox(data_root=fixture.data_root, code_root=ROOT, novel_folder=fixture.novel_folder,
+                                chapter_ids=[chapter_id], dest=dest / "ws")
+        trace_dir = fixture.data_root / fixture.novel_folder / "04_Work/_lean_runs" / fixture.run_id / "trace"
+        return replay_chapter(engine=load_engine(engine_name), sandbox=sandbox, trace_dir=trace_dir,
+                              run_id=fixture.run_id, chapter_id=chapter_id, novel_id=fixture.novel_id,
+                              out_dir=dest / "out").to_dict()
+
+    def test_new_engine_matches_the_old_engine_on_the_synthetic_run(self):
+        for name, truncated_stage in (("plain", None), ("retried", "refinement")):
+            fixture = build_recorded_fixture(
+                self.tmp / name / "data", load_engine("novel_pipeline"), truncated_stage=truncated_stage)
+            statuses = {}
+            for chapter_id in fixture.chapter_ids:
+                old = self._replay("novel_pipeline", fixture, chapter_id, name)
+                new = self._replay("novel_engine", fixture, chapter_id, name)
+                for key in ("replayable", "reason", "status", "error", "sentinel_counts", "served", "staged_sha256",
+                            "unused_records"):
+                    self.assertEqual(new[key], old[key], f"{name} {chapter_id}: {key}")
+                self.assertTrue(new["replayable"], new["reason"])
+                self.assertTrue(new["served"])
+                self.assertEqual(new["unused_records"], 0)
+                self.assertEqual(bool(new["staged_sha256"]), new["status"] == "promoted")
+                statuses[chapter_id] = new["status"]
+            self.assertEqual(statuses, {"ch001": "promoted", "ch002": "quarantined"})
+
+
 class SandboxTests(TemporaryDirectoryTestCase):
     def setUp(self):
         super().setUp()

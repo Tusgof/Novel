@@ -58,7 +58,7 @@ def _write_json(path: Path, payload: dict) -> None:
     path.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
 
 
-def _scripted_run(engine: EngineHandle, truncated_stage: str | None):
+def scripted_run(engine: EngineHandle, *, truncated_stage: str | None = None, harvest: str = "[]"):
     """Return a stand-in for ProviderRunner.run that answers from CHAPTERS and records the call.
 
     The first answer for ``truncated_stage`` is cut short and reported as such.
@@ -68,7 +68,7 @@ def _scripted_run(engine: EngineHandle, truncated_stage: str | None):
     def run(self, request, *, check=False):
         chapter = CHAPTERS[json.loads(os.environ["NOVEL_PIPELINE_TRACE_CONTEXT"])["chapter_id"]]
         stdout = {"literal_translation": chapter["thai"], "refinement": chapter["thai"],
-                  "qa_judge": chapter["qa"], "term_harvest": "[]"}[request.stage]
+                  "qa_judge": chapter["qa"], "term_harvest": harvest}[request.stage]
         usage = {}
         if request.stage in pending_truncation:
             pending_truncation.remove(request.stage)
@@ -83,8 +83,8 @@ def _scripted_run(engine: EngineHandle, truncated_stage: str | None):
     return run
 
 
-def build_recorded_fixture(root: Path, engine: EngineHandle, *, truncated_stage: str | None = None) -> FixtureRun:
-    root = root.resolve()
+def write_fixture_novel(root: Path) -> str:
+    """Write a repository holding the invented chapters, not yet translated, and return the novel's id."""
     novel_root = root / NOVEL_FOLDER
     shutil.copytree(ROOT / NOVEL_FOLDER / ".system", novel_root / ".system")
     for folder in ("00_Config", "prompts/lean"):
@@ -102,11 +102,17 @@ def build_recorded_fixture(root: Path, engine: EngineHandle, *, truncated_stage:
             "novel_id": novel_id, "chapter_id": chapter_id, "title": chapter["title"],
             "source_language": "en", "raw_text": chapter["source"]})
         _write_json(novel_root / "04_Work" / chapter_id / "title.json", {"thai_title": chapter["thai_title"]})
+    return novel_id
 
+
+def build_recorded_fixture(root: Path, engine: EngineHandle, *, truncated_stage: str | None = None) -> FixtureRun:
+    root = root.resolve()
+    novel_root = root / NOVEL_FOLDER
+    novel_id = write_fixture_novel(root)
     argv = ["--config", str(novel_root / ".system/config.yaml"), "--chapters", ",".join(CHAPTERS), "--run-id", RUN_ID]
-    with patch.dict(os.environ), patch.object(engine.runner_cls, "run", _scripted_run(engine, truncated_stage)), patch.object(
-        engine.shared_root_owner, engine.shared_root_attr, root
-    ), redirect_stdout(io.StringIO()):
+    with patch.dict(os.environ), patch.object(
+        engine.runner_cls, "run", scripted_run(engine, truncated_stage=truncated_stage)
+    ), patch.object(engine.shared_root_owner, engine.shared_root_attr, root), redirect_stdout(io.StringIO()):
         engine.main(argv)
 
     report = json.loads(

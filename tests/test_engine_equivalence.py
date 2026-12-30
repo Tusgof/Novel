@@ -5,11 +5,15 @@ Remove this file together with the old engine.
 
 from __future__ import annotations
 
+from contextlib import redirect_stderr, redirect_stdout
+import io
 import json
+import os
 from pathlib import Path
 import tempfile
 from types import SimpleNamespace
 import unittest
+from unittest.mock import patch
 
 from novel_engine import checks as new_checks
 from novel_engine import config as new_config
@@ -18,6 +22,13 @@ from novel_engine import prompts as new_prompts
 from novel_engine import source as new_source
 from novel_engine import titles as new_titles
 from novel_engine import types as new_types
+from novel_engine.providers import base as new_base
+from novel_engine.run import batch as new_batch
+from novel_engine.run import chapter as new_chapter
+from novel_engine.run import checkpoints as new_cp
+from novel_engine.run import gate as new_gate
+from novel_engine.run import glossary_terms as new_terms
+from novel_engine.run import routes as new_routes
 from novel_engine.stages import format as new_format
 from novel_engine.stages import helpers as new_helpers
 from novel_engine.stages import qa as new_qa
@@ -28,12 +39,13 @@ from novel_pipeline import lean as old_lean
 from novel_pipeline import pipeline as old_pipeline
 from novel_pipeline import prompts as old_prompts
 from novel_pipeline import types as old_types
+from novel_pipeline.providers import base as old_base
 from novel_pipeline.stages import format as old_format
 from novel_pipeline.stages import helpers as old_helpers
 from novel_pipeline.stages import qa as old_qa
 from novel_pipeline.stages import refine as old_refine
 from novel_pipeline.stages import translate as old_translate
-from tests.replay_fixture import write_glossary_term
+from tests.replay_fixture import NOVEL_FOLDER, write_fixture_novel, write_glossary_term
 from tests.support import ROOT
 
 
@@ -74,6 +86,17 @@ def title_outcome(resolve, types, novel_id, language, chapter_id, title, sidecar
                                      source_language=language) if has_source else None
         result = attempt(lambda: resolve(config, chapter_id, source))
         return result, sidecar_path.read_text(encoding="utf-8") if sidecar_path.exists() else None
+
+
+def command_outcome(main, options):
+    """Return what a command line ended with, printed and complained about."""
+    stdout, stderr = io.StringIO(), io.StringIO()
+    with patch.dict(os.environ), redirect_stdout(stdout), redirect_stderr(stderr):
+        try:
+            code = main(options)
+        except (Exception, SystemExit) as exc:
+            code = f"{type(exc).__name__}: {exc}"
+    return code, stdout.getvalue(), stderr.getvalue()
 
 
 def blocks_outcome(load, types, source_json, language):
@@ -302,6 +325,192 @@ class EquivalenceTests(unittest.TestCase):
                       for pairs in ((), (pair, pair))))
 
         self.assertEqual(formatted(new_types, new_helpers), formatted(old_types, old_helpers))
+
+    def test_glossary_projection_matches_the_old_engine(self):
+        def projected(types, subset, project, source):
+            entries = [types.GlossaryEntry(original_term=term, thai_term=thai, category="term", status=status, aliases=aliases)
+                       for term, thai, status, aliases in (
+                           ("Gate", "ประตู", "approved", ()), ("Black Gate", "ประตูดำ", "Approved", ("Dark Gate",)),
+                           ("审判官", "ตุลาการ", "approved", ()), ("tower", "หอคอย", "proposed", ()))]
+            block = types.TextBlock(block_id="b", chapter_id="ch001", source_text=source, source_language="en")
+            chosen = subset(block, {entry.original_term: entry for entry in entries})
+            return [entry.to_dict() for entry in chosen], project(source, chosen), project(source, entries)
+
+        for source, terms in (
+            ("The Black Gate stood by the Gate and the tower.", ["ประตูดำ", "ประตู"]),
+            ("Gates and Gateway, but one Dark Gate.", ["ประตูดำ"]),
+            ("审判官走进来。审判官坐下。", ["ตุลาการ"]),
+            ("Nothing here.", []),
+        ):
+            with self.subTest(source=source):
+                new = projected(new_types, new_terms.chapter_glossary_subset, new_terms.project_glossary_terms, source)
+                old = projected(old_types, old_lean._chapter_glossary_subset, old_lean.project_glossary_terms, source)
+                self.assertEqual(new, old)
+                self.assertEqual([item["thai_term"] for item in new[2][1]], terms)
+
+    def test_candidate_review_and_promotion_match_the_old_engine(self):
+        source = "Lantern, river, Chapter, bridge and x met at the Tower of Dawn."
+        final = "โคม ตะเกียง แม่น้ำ บทที่ สะพาน เอ็กซ์ river หอคอย"
+        rows = (("Lantern", "โคม", "high"), ("Lantern", "ตะเกียง", "high"), ("river", "แม่น้ำ", "High"),
+                ("river", "river", "high"), ("Chapter", "บทที่", "high"), ("bridge", "สะพาน", "low"), ("x", "เอ็กซ์", "high"),
+                ("absent", "โคม", "high"), ("Tower of", "หาย", "high"), ("Tower", "หอคอย", "high"), ("Dawn", "โคม", "high"))
+        candidates = [{"original_term": original, "observed_thai": thai, "confidence": confidence, "chapter_id": "ch001"}
+                      for original, thai, confidence in rows]
+
+        def outcome(types, review, promote):
+            glossary = {term: types.GlossaryEntry(original_term=term, thai_term=thai, category="term")
+                        for term, thai in (("Tower", "ป้อม"), ("Dawn", "โคม"))}
+            reviewed = review(candidates=candidates, source_text=source, final_text=final)
+            # Promote the unreviewed list as well: the review removes conflicts that promotion also handles.
+            results = [promote(review={"accepted": accepted}, glossary=dict(glossary))
+                       for accepted in (reviewed["accepted"], candidates)]
+            return reviewed, [([entry.to_dict() for entry in promoted], decisions) for promoted, decisions in results]
+
+        new = outcome(new_types, new_terms.review_proposed_candidates, new_terms.promote_reviewed_candidates)
+        old = outcome(old_types, old_lean._review_proposed_candidates, old_lean._promote_reviewed_candidates)
+        self.assertEqual(new, old)
+        reviewed, promotions = new
+        self.assertEqual(len({item["review_reason"] for item in reviewed["rejected"]}), 6)
+        self.assertIn("river", [entry["original_term"] for entry in promotions[0][0]])
+        self.assertEqual({item.get("promotion_reason") for item in promotions[1][1]}, {
+            None, "confidence_not_high", "conflicting_candidate_mapping", "conflicts_with_existing_glossary",
+            "already_in_experiment_glossary"})
+
+    def test_checkpoint_hashes_match_the_old_engine(self):
+        options = {"stage": "refinement", "source_hash": "a", "glossary_hash": "b", "prompt_hash": "c"}
+        for extra in ({"dependencies": {"x": "y"}}, {}):
+            self.assertEqual(new_cp.checkpoint_input_hash(**options, **extra),
+                             old_lean._checkpoint_input_hash(**options, **extra))
+        self.assertEqual(new_cp.pipeline_prompt_digest(new_config.load_app_config(STAGE_CONFIG)),
+                         old_lean._pipeline_prompt_digest(old_config.load_app_config(STAGE_CONFIG)))
+        new_entry, old_entry = (types.GlossaryEntry(original_term="Gate", thai_term="ประตู", category="term")
+                                for types in (new_types, old_types))
+        self.assertEqual(new_cp.glossary_digest({"Gate": new_entry}), old_lean._glossary_digest({"Gate": old_entry}))
+
+    def test_long_paragraph_split_matches_the_old_engine(self):
+        lines = [f"บรรทัดที่ {index} " + "ก" * 180 for index in range(6)]
+        for text in ("สั้น\nสั้น", "\n".join(lines), "\n\n".join(("\n".join(lines), "ปกติ")),
+                     "\n".join((lines[0], "ประโยคยาว " * 200, lines[1])), "ก" * 1500, ""):
+            with self.subTest(text=text[:40]):
+                self.assertEqual(new_chapter.split_lean_long_paragraphs(text), old_lean._split_lean_long_paragraphs(text))
+                self.assertEqual(new_chapter.split_lean_long_paragraphs(text, max_len=300),
+                                 old_lean._split_lean_long_paragraphs(text, max_len=300))
+
+    def test_routes_match_the_old_engine(self):
+        """Each route list must ask the same questions and settle on the same draft, report or error."""
+        thai = "คนเฝ้าเดินกลับบ้าน"
+        cases = [  # (stage, answer of each route in turn, text the outcome must contain)
+            ("literal", ("", thai), '"literal_route_index": 1'),
+            ("literal", ("", ""), "empty_stdout"),
+            ("refine", (f"{thai} [...]", thai), '"refinement_fallback_used": true'),
+            ("refine", (thai, thai), '"refinement_fallback_used": false'),
+            ("refine", (f"{thai} [...]", f"{thai} […]"), "Refinement returned an omission placeholder."),
+            ("qa", ("PASS: fine", "unused"), '"qa_fallback_used": false'),
+            ("qa", ("FAIL: meaning changed", f'PASS: "went home" is "{thai}"'), '"qa_adjudication_failures"'),
+            ("qa", ("FAIL: meaning changed", "PASS: fine"), '"qa_disagreement_unresolved": true'),
+            ("qa", ("FAIL: meaning changed", "FAIL: still wrong"), "still wrong"),
+            ("qa", ("", "PASS: fine"), '"qa_primary_failures"'),
+            ("qa", ("", ""), "empty_stdout"),
+        ]
+        engines = (
+            (new_types, new_config, new_base, new_routes.run_literal, new_routes.run_refinement, new_routes.run_qa),
+            (old_types, old_config, old_base, old_lean._run_literal_with_configured_fallbacks,
+             old_lean._run_refinement_with_configured_fallbacks, old_lean._run_qa_with_configured_fallbacks),
+        )
+        for stage, answers, expected in cases:
+            with self.subTest(stage=stage, answers=answers):
+                new, old = (self._route_outcome(engine, stage, answers, thai) for engine in engines)
+                self.assertEqual(new, old)
+                self.assertIn(expected, json.dumps(new[0], ensure_ascii=False))
+
+    def _route_outcome(self, engine, stage, answers, thai):
+        types, config_module, base, literal, refine, qa = engine
+        requests = []
+
+        def answer_request(runner, request, **_options):
+            requests.append(request.to_dict())
+            return types.ProviderResponse(provider=runner.spec.name, command=(), model=request.model,
+                                          stdout=answers[("first", "second").index(request.model)])
+
+        config = config_module.load_app_config(STAGE_CONFIG)
+        spec = config.providers["opencode_go"]
+        block = types.TextBlock(block_id="b", chapter_id="ch001", source_text="The keeper went home.", source_language="en")
+        common = {"config": config, "block": block, "glossary_subset": [], "style_profile_key": config.default_style_profile,
+                  "literal_draft": types.LiteralDraft(block_id="b", chapter_id="ch001", source_text=block.source_text,
+                                                      sentence_pairs=(types.LiteralSentencePair(block.source_text, thai),))}
+        refined = types.RefinedDraft(block_id="b", chapter_id="ch001", refined_text=thai)
+        call = {"literal": lambda: literal(config, block), "refine": lambda: refine(**common, output_title="ชื่อ"),
+                "qa": lambda: qa(**common, refined_draft=refined)}[stage]
+        with patch.object(type(config), "stage_routing_for", return_value=types.StageRouting(
+            stage=stage, provider=spec.name, model="first",
+        )), patch.object(type(config), "fallback_routes_for_stage", return_value=[(spec, "second")]), patch.object(
+            base.ProviderRunner, "run_with_retry", answer_request
+        ):
+            return attempt(lambda: call().to_dict()), requests
+
+    def test_command_line_matches_the_old_engine(self):
+        # Every case must end before a run would create a folder.
+        base = ["--config", str(STAGE_CONFIG), "--run-id", "r", "--chapters"]
+        experiment = [*base, "1", "--mode", "experiment"]
+        outside = str(ROOT / "Elsewhere")
+        for options, expected in (
+            (["--help"], "Run the chapter-aware Lean pipeline."),
+            ([], "the following arguments are required"),
+            ([*base, "1", "--run-id", "../r"], "--run-id must be a single safe directory name"),
+            ([*base, "ch3-ch1"], "Invalid descending chapter range: ch3-ch1"),
+            ([*base, "one"], "Invalid chapter id: one"),
+            ([*base, " , "], "At least one chapter is required."),
+            ([*base, "ch99999", "--dry-run"], "No fetched source found"),
+            ([*base, "1", "--output-dir", outside], "production output is selected by the novel config"),
+            ([*base, "1", "--checkpoint-dir", outside], "production checkpoint/trace paths must stay under"),
+            (experiment, "experiment mode requires --output-dir and --trace-dir"),
+            ([*experiment, "--output-dir", outside, "--trace-dir", outside], "experiment paths must stay under"),
+        ):
+            with self.subTest(options=options):
+                new = command_outcome(new_batch.main, options)
+                self.assertEqual(new, command_outcome(old_lean.main, options))
+                self.assertIn(expected, " ".join(map(str, new)))
+        for chapters in ("1", "ch001-ch003", "2 - 4, ch003,7", "CH1-ch2"):
+            self.assertEqual(new_batch.parse_chapters(chapters), old_lean._parse_chapters(chapters))
+
+    def test_dry_run_and_resume_guard_match_the_old_engine(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary).resolve()
+            novel_id = write_fixture_novel(root)
+            base = ["--config", str(root / NOVEL_FOLDER / ".system/config.yaml"), "--run-id", "r", "--chapters", "ch001-ch002"]
+            report_path = root / NOVEL_FOLDER / "04_Work/_lean_runs/r/lean_run_report.json"
+            same = {"novel_id": novel_id, "run_id": "r", "chapters_requested": "1,2"}
+            for options, report, expected in (
+                (["--dry-run"], None, f"[DRY-RUN] {novel_id} ch002: "),
+                (["--resume"], {**same, "novel_id": "other"}, "resume must keep the original novel"),
+                (["--resume"], {**same, "run_id": "other"}, "resume must keep the original novel"),
+                (["--resume"], {**same, "chapters_requested": "1"}, "resume must keep the original novel"),
+            ):
+                with self.subTest(options=options, report=report):
+                    if report is not None:
+                        write_file(report_path, json.dumps(report))
+                    new = command_outcome(new_batch.main, [*base, *options])
+                    self.assertEqual(new, command_outcome(old_lean.main, [*base, *options]))
+                    self.assertIn(expected, new[1] + new[2])
+
+    def test_trace_metrics_match_the_old_engine(self):
+        def event(stage, **response):
+            return json.dumps({"schema": "novel.provider-trace.v1", "stage": stage, "response": response})
+
+        silent = event("refinement", duration_seconds=1.5, usage=None)
+        for events, cost_status in (
+            ([event("qa_judge", duration_seconds=2, usage={"usage": {"prompt_tokens": 3, "total_tokens": 5, "cost": 0.5}}),
+              event("qa_judge", failure_kind="timeout", usage={"completion_tokens": 2, "prompt_tokens": 1, "cost": 0.25}),
+              silent, "{", '{"schema": "other"}'], "measured"),
+            ([silent], "provider_did_not_report_cost"),
+            ([], "provider_did_not_report_cost"),
+        ):
+            with self.subTest(events=len(events)), tempfile.TemporaryDirectory() as temporary:
+                for index, text in enumerate(events):
+                    write_file(Path(temporary) / f"{index}.json", text)
+                new = new_gate.trace_metrics(Path(temporary))
+                self.assertEqual(new, old_lean._trace_metrics(Path(temporary)))
+                self.assertEqual(new["cost_status"], cost_status)
 
     def _stage_outcome(self, engine, stage, source, literal, refined, answer):
         types, config_module, prompts, translate, refine, qa = engine
