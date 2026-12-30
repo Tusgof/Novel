@@ -14,6 +14,10 @@ from novel_engine import preflight as new_preflight
 from novel_engine.config import load_app_config
 from novel_engine.preflight import _source_readiness, build_preflight_summary
 from novel_engine.project_setup import initialize_novel_project
+from novel_engine.types import (
+    AppConfig, BatchDefaults, ChunkingPolicy, ProviderSpec, ResearchProfile, SourceConfig, StageRouting, StyleProfile,
+    WorkspacePaths,
+)
 from novel_pipeline import preflight as old_preflight
 from novel_pipeline.config import load_app_config as old_load
 from tests.support import CONFIGS, ROOT, tree_digest
@@ -30,6 +34,35 @@ GIT_ANSWERS = {
 
 def fake_git(workspace_root: Path, *args: str) -> tuple[bool, str]:
     return GIT_ANSWERS[" ".join(args)]
+
+
+def preflight_config(root: Path, *, executable: str, research: dict) -> AppConfig:
+    """Return a one-provider config for a workspace that has every required folder."""
+    for name in (".system", "01_Glossary", "03_Raw", "04_Work", "05_Output", "06_Logs", "07_Reports"):
+        (root / name).mkdir()
+    return AppConfig(
+        config_path=root / ".system" / "config.yaml",
+        workspace=WorkspacePaths.from_root(root),
+        novel_id="test-novel",
+        vault_root=root,
+        source_language="zh",
+        default_style_profile="default",
+        batch=BatchDefaults(),
+        chunking=ChunkingPolicy(),
+        research_profile=ResearchProfile.from_mapping({
+            "title": "Test Novel",
+            "source_url": "https://example.com/toc",
+            "synopsis": "Synopsis",
+            "tags": ["mystery"],
+            "style_notes": "Keep the tone restrained.",
+            **research,
+        }),
+        source=SourceConfig(adapter="piaotia", toc_url="https://example.com/toc"),
+        providers={"gemini": ProviderSpec(name="gemini", executable=(executable,))},
+        stage_routing={"literal_translation": StageRouting(stage="literal_translation", provider="gemini")},
+        style_profiles={"default": StyleProfile(key="default", name="default", description="default")},
+        raw_config={},
+    )
 
 
 def _write_profile(root: Path, state: str | None) -> None:
@@ -131,6 +164,40 @@ class PreflightTests(unittest.TestCase):
         self.assertEqual(provider["status"], "ready")
         self.assertTrue(provider["found"])
         self.assertFalse(any("Provider executable" in reason or "OpenCode CLI" in reason for reason in result["blocking_reasons"]))
+
+    def test_build_preflight_summary_reports_provider_and_git_state(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        config = preflight_config(root, executable="missing-gemini", research={"status": "drafted"})
+        git_state = {"remote get-url origin": (True, "https://example.com/repo.git"), "status --short": (True, " M test.txt")}
+        with patch("shutil.which", side_effect=lambda name: None if name == "missing-gemini" else f"/fake/{name}"), \
+                patch.dict(GIT_ANSWERS, git_state):
+            summary = build_preflight_summary(config)
+        self.assertEqual(summary["status"], "blocked")
+        self.assertEqual(summary["providers"][0]["provider"], "gemini")
+        self.assertIs(summary["providers"][0]["found"], False)
+        self.assertTrue(any("Provider executable not found" in item for item in summary["blocking_reasons"]))
+        self.assertIs(summary["git"]["in_work_tree"], True)
+        self.assertIs(summary["git"]["clean"], False)
+        self.assertTrue(any("Working tree is dirty" in item for item in summary["warnings"]))
+
+    def test_build_preflight_summary_ignores_generated_report_changes(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        config = preflight_config(root, executable="gemini", research={
+            "status": "active", "last_reviewed_at": "2026-05-10", "reviewed_by": "tester"})
+        git_state = {
+            "remote get-url origin": (True, "https://example.com/repo.git"),
+            "status --short": (True, "M 07_Reports/preflight_report.md\n"
+                                     " M 07_Reports/product_review_batch-ch019-ch023-v1.md"),
+        }
+        with patch("shutil.which", side_effect=lambda name: f"/fake/{name}"), patch.dict(GIT_ANSWERS, git_state):
+            summary = build_preflight_summary(config)
+        self.assertEqual(summary["status"], "ready")
+        self.assertIs(summary["git"]["clean"], True)
+        self.assertEqual(summary["warnings"], [])
+        self.assertEqual(summary["git"]["ignored_generated_changes"], [
+            "07_Reports/preflight_report.md",
+            "07_Reports/product_review_batch-ch019-ch023-v1.md",
+        ])
 
     def test_preflight_summary_matches_the_old_engine(self):
         for installed in (True, False):

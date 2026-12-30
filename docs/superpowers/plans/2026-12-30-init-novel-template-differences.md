@@ -43,6 +43,6 @@
 ชุดต้นแบบยังมีข้อความเฉพาะเรื่องหรือเฉพาะภาษา เพราะคัดลอกมาโดยไม่แก้ เรื่องใหม่ทุกเรื่องจะได้ข้อความนี้ไปด้วย และควรปรับหลังตั้งเรื่อง
 
 - `prompts/term_extraction.md` และ `prompts/term_suggestion.md` ระบุชื่อเรื่องต้นแบบและภาษาเดิมของเรื่องนั้น
-- `prompts/literal_translation.md`, `prompts/term_extraction.md` และ `prompts/title_literal_translation.md` เขียนไว้สำหรับต้นฉบับภาษาอังกฤษ แต่ค่าตั้งต้นของการตั้งเรื่องใหม่คือต้นฉบับภาษาจีน
-- `prompts/title_literal_translation.md` กำหนดสรรพนามผู้เล่าตามเรื่องต้นแบบ
+- `prompts/literal_translation.md`, `prompts/term_extraction.md`, `prompts/title_literal_translation.md` และ `prompts/title_refinement.md` เขียนไว้สำหรับต้นฉบับภาษาอังกฤษ แต่ค่าตั้งต้นของการตั้งเรื่องใหม่คือต้นฉบับภาษาจีน
+- `prompts/title_literal_translation.md` และ `prompts/title_refinement.md` กำหนดสรรพนามผู้เล่าตามเรื่องต้นแบบ
 - `00_Templates/Term-Manual.md` ระบุรหัสของ Deep Sea Embers เหมือนกันทุกเรื่อง
