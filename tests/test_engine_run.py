@@ -619,6 +619,26 @@ class ErrorPathTests(FixtureRunTestCase):
         self.assertFalse((self.novel / "04_Work/_lean_runs/exp/_staged_output/ch001").exists())
         self.assert_pinned([("result", result)], self._masks())
 
+    def test_a_missing_title_sidecar_blocks_the_run_before_any_provider_call(self):
+        """Named source titles must be ready before any translation provider call."""
+        self._new_workspace()
+        (self.novel / "04_Work/ch001/title.json").unlink()
+        answer = scripted_run(load_engine("novel_engine"))
+        calls = []
+
+        def record(runner, request, **kwargs):
+            calls.append(request.stage)
+            return answer(runner, request, **kwargs)
+
+        with patch.object(ProviderRunner, "run", record):
+            code = batch.main(["--config", str(self.novel / ".system/config.yaml"), "--chapters", "ch001",
+                               "--run-id", "exp"])
+
+        report = json.loads((self.novel / "04_Work/_lean_runs/exp/lean_run_report.json").read_text(encoding="utf-8"))
+        self.assertEqual((code, report["status"]), (2, "blocked"))
+        self.assertTrue(report["error"].startswith("RuntimeError: Missing Thai title sidecar for ch001"), report["error"])
+        self.assertEqual(calls, [])
+
     def test_a_malformed_term_harvest_answer_blocks_the_run(self):
         cases = []
         for harvest, error in (("{}", "ValueError: term_harvest must return a JSON array"),
