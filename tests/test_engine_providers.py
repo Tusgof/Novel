@@ -185,6 +185,19 @@ class PortedProviderTests(unittest.TestCase):
         self.assertNotIn(request.prompt, process.call_args.kwargs["command"])
         self.assertEqual(response.returncode, 0)
 
+    def test_codex_stdin_command_shape_for_refinement_fallback(self):
+        executable = "C:" + r"\tools\codex.cmd"
+        spec = ProviderSpec.from_mapping("codex", {
+            "executable": [executable, "exec"], "prompt_flag": "-", "prompt_position": "positional",
+            "prompt_transport": "stdin", "model_flag": "-m", "model_position": "before_prompt",
+            "extra_args": ["--skip-git-repo-check", "--cd", "D:" + r"\Fixture\Deep Sea Embers",
+                           "--sandbox", "read-only"]})
+        command = spec.build_command(ProviderRequest(prompt="refine this", model="gpt-5.4"))
+        self.assertEqual(command[:2], [executable, "exec"])
+        self.assertEqual(command[-3:], ["-m", "gpt-5.4", "-"])
+        self.assertIn("--sandbox", command)
+        self.assertIn("read-only", command)
+
     def test_provider_timeout_is_classified_and_process_tree_cleaned(self):
         spec = ProviderSpec(
             name="slow_provider", executable=(sys.executable, "-c", "import time; time.sleep(5)"),

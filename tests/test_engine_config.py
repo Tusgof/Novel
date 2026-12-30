@@ -11,6 +11,7 @@ import unittest
 
 from novel_engine import config as new_config
 from novel_engine.config import ConfigError, load_app_config, resolve_provider_command
+from novel_engine.types import ProviderSpec, StageRouting
 from novel_pipeline import config as old_config
 from tests.support import CONFIGS, ROOT
 
@@ -156,6 +157,39 @@ class ConfigTests(unittest.TestCase):
         resolved = resolve_provider_command(("python3", "scripts\\opencode_provider_shim.py"),
                                             novel_root=self.tmp / "Demo Novel", workspace_root=self.tmp)
         self.assertEqual(resolved[1], str((self.tmp / "scripts/opencode_provider_shim.py").resolve()))
+
+    def test_stage_routing_parses_timeout_and_retry(self):
+        routing = StageRouting.from_mapping("test", "gemini")  # a bare provider name is still accepted
+        self.assertEqual(routing.stage, "test")
+        self.assertEqual(routing.provider, "gemini")
+        self.assertIsNone(routing.timeout_seconds)
+        self.assertIsNone(routing.retry_max_attempts)
+
+        routing = StageRouting.from_mapping("test2", {
+            "provider": "claude", "model": "sonnet", "timeout_seconds": 45,
+            "retry": {"max_attempts": 1, "initial_delay_seconds": 0, "backoff_multiplier": 1.0,
+                      "failure_kinds": ["quota", "timeout"]}})
+        self.assertEqual(routing.stage, "test2")
+        self.assertEqual(routing.provider, "claude")
+        self.assertEqual(routing.model, "sonnet")
+        self.assertEqual(routing.timeout_seconds, 45)
+        self.assertEqual(routing.retry_max_attempts, 1)
+        self.assertEqual(routing.retry_initial_delay_seconds, 0.0)
+        self.assertEqual(routing.retry_backoff_multiplier, 1.0)
+        self.assertEqual(routing.retry_failure_kinds, ("quota", "timeout"))
+
+        routing = StageRouting.from_mapping("test3", {"provider": "qwen", "retry": {"max_attempts": 2}})
+        self.assertEqual(routing.provider, "qwen")
+        self.assertEqual(routing.retry_max_attempts, 2)
+        self.assertIsNone(routing.retry_initial_delay_seconds)
+        self.assertIsNone(routing.retry_backoff_multiplier)
+        self.assertIsNone(routing.retry_failure_kinds)
+
+    def test_config_parses_max_command_chars(self):
+        self.assertEqual(ProviderSpec.from_mapping("gemini", {"max_command_chars": 1234}).max_command_chars, 1234)
+        self.assertEqual(ProviderSpec.from_mapping("gemini", {}).max_command_chars, 24000)
+        with self.assertRaisesRegex(ValueError, "max_command_chars must be >= 1000"):
+            ProviderSpec.from_mapping("gemini", {"max_command_chars": 500})
 
 
 if __name__ == "__main__":

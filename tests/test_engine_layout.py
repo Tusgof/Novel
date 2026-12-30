@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 import tempfile
 import unittest
@@ -25,8 +26,22 @@ class LayoutTests(unittest.TestCase):
         self.assertIn(engine / "providers/base.py", checked)
         for path in checked:
             text = path.read_text(encoding="utf-8")
-            for token in ("novel_pipeline", "os.name", "RunLedger"):
+            for token in ("novel_pipeline", "os.name", "RunLedger", "msvcrt", "taskkill", "powershell", "sys.platform"):
                 self.assertNotIn(token, text, f"{path}: {token}")
+
+    def test_only_novel_rules_names_a_novel(self):
+        engine = ROOT / "novel_engine"
+        registry = json.loads((ROOT / "00_Config/novel_registry.json").read_text(encoding="utf-8"))
+        novel_ids = [novel["slug"] for novel in registry["novels"]]
+        checked = [path for path in engine.rglob("*.py")
+                   if path != engine / "novel_rules.py"
+                   and not any(path.is_relative_to(engine / skipped) for skipped in ("replay", "templates"))]
+        self.assertTrue(novel_ids)
+        self.assertIn(engine / "titles.py", checked)
+        for path in checked:
+            text = path.read_text(encoding="utf-8")
+            for novel_id in novel_ids:
+                self.assertNotIn(novel_id, text, f"{path}: {novel_id}")
 
     def test_find_repo_root_supports_both_layouts(self):
         (self.root / "scripts").mkdir()
