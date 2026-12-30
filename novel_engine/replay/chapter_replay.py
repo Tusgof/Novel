@@ -93,7 +93,9 @@ def _run_engine(
         stack.enter_context(patch.object(providers, "_run_provider_process", guard.refuse))
         # Any other runner would start a process or open a connection of its own.
         stack.enter_context(patch.object(subprocess.Popen, "__init__", guard.refuse))
-        for method in ("connect", "connect_ex", "sendto"):
+        for function in ("system", "posix_spawn", "posix_spawnp"):
+            stack.enter_context(patch.object(os, function, guard.refuse))
+        for method in ("connect", "connect_ex", "sendto", "sendmsg"):
             stack.enter_context(patch.object(socket.socket, method, guard.refuse))
         stack.enter_context(patch.object(socket, "getaddrinfo", guard.refuse))
         stack.enter_context(patch.object(providers.time, "sleep", lambda _seconds: None))
@@ -106,11 +108,16 @@ def _run_engine(
     return None
 
 
+def require_safe_name(name: str) -> None:
+    """Raise ValueError unless the name can stand for one folder and nothing else."""
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*", name):  # the engine's own rule for run IDs
+        raise ValueError(f"Not a single safe directory name: {name!r}")
+
+
 def _checkpoint_dir(sandbox: Sandbox, run_id: str, chapter_id: str) -> Path:
     """Return the replay's checkpoint folder, which gets deleted, so it must lie inside the sandbox."""
     for name in (run_id, chapter_id):
-        if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*", name):  # the engine's own rule for run IDs
-            raise ValueError(f"Not a single safe directory name: {name!r}")
+        require_safe_name(name)
     runs_dir = sandbox.novel_root.resolve() / "04_Work" / "_lean_runs"
     checkpoint_dir = (runs_dir / f"{run_id}--{chapter_id}").resolve()
     if checkpoint_dir.parent != runs_dir:
@@ -165,7 +172,11 @@ def replay_chapter(
     for path in (outcome_path, staged_copy, log_path):
         path.unlink(missing_ok=True)
 
-    calls, outcome.skipped_records = load_recorded_calls(trace_dir, chapter_id=chapter_id)
+    calls, reason_without_calls = [], "no_trace_records"
+    try:
+        calls, outcome.skipped_records = load_recorded_calls(trace_dir, chapter_id=chapter_id)
+    except FileNotFoundError:
+        reason_without_calls = "no_trace_folder"
     if calls:
         provider, guard = ReplayProvider(calls, normalize=engine.redact), _RealCallGuard()
         if checkpoint_dir.exists():
@@ -188,7 +199,7 @@ def replay_chapter(
             shutil.copyfile(staged, staged_copy)
             outcome.staged_sha256 = hashlib.sha256(staged_copy.read_bytes()).hexdigest()
     else:
-        outcome.reason = "no_trace_records"
+        outcome.reason = reason_without_calls
 
     outcome_path.write_text(
         json.dumps(outcome.to_dict(), ensure_ascii=False, indent=2) + "\n", encoding="utf-8")

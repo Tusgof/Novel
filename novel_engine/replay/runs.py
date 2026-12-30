@@ -4,7 +4,9 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import json
+import os
 from pathlib import Path
+import sys
 
 
 @dataclass(frozen=True)
@@ -17,13 +19,16 @@ class RecordedRun:
     chapters: list[dict]  # chapter_id, status and error, as recorded
 
 
-def _read_report(path: Path) -> dict:
-    """Return the run report, or an empty one when the file is not usable."""
+def _read_report(path: Path, data_root: Path) -> dict:
+    """Return the run report, or an empty one, after a line on stderr, when the file is not usable."""
     try:
         report = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):  # ValueError covers both bad JSON and bad UTF-8
-        return {}
-    return report if isinstance(report, dict) else {}
+        report = None
+    if isinstance(report, dict):
+        return report
+    print(f"skipped, not a readable run report: {os.path.relpath(path, data_root)}", file=sys.stderr)
+    return {}
 
 
 def _recorded_chapters(report: dict) -> list[dict]:
@@ -49,7 +54,7 @@ def discover_runs(data_root: Path, registry_path: Path) -> list[RecordedRun]:
     for novel in _registered_novels(registry_path):
         runs_dir = data_root / novel["folder"] / "04_Work" / "_lean_runs"
         for report_path in sorted(runs_dir.glob("*/lean_run_report.json")):
-            report = _read_report(report_path)
+            report = _read_report(report_path, data_root)
             if report.get("mode") != "production":
                 continue
             runs.append(RecordedRun(

@@ -98,6 +98,29 @@ class ReplayProviderTests(unittest.TestCase):
         calls, skipped = load_recorded_calls(self.directory)
         self.assertEqual((len(calls), skipped), (1, 6))
 
+    def test_a_record_that_lacks_one_needed_field_is_skipped(self):
+        _record(self.directory, stage="refinement", prompt="Q", stdout="ok", at=FIRST)
+        (path,) = self.directory.iterdir()
+        complete = json.loads(path.read_text(encoding="utf-8"))
+        self.assertEqual(len(load_recorded_calls(self.directory)[0]), 1)
+        for section, key in ((None, "stage"), (None, "recorded_at"), ("request", "user_prompt_sha256"),
+                             ("response", "stdout"), ("response", "returncode")):
+            for damage in ("missing", "wrong type"):
+                event = json.loads(json.dumps(complete))
+                holder = event[section] if section else event
+                if damage == "missing":
+                    del holder[key]
+                else:
+                    holder[key] = ["x"]
+                path.write_text(json.dumps(event), encoding="utf-8")
+                with self.subTest(key=key, damage=damage):
+                    self.assertEqual(load_recorded_calls(self.directory), ([], 1))
+
+    def test_a_missing_folder_is_not_an_empty_one(self):
+        self.assertEqual(load_recorded_calls(self.directory), ([], 0))
+        with self.assertRaises(FileNotFoundError):
+            load_recorded_calls(self.directory / "absent")
+
     def test_raw_usage_rebuilds_what_the_provider_reported(self):
         shapes = {
             "nested": {"usage": {"total_tokens": 7}, "id": "x", "finish_reason": "length"},

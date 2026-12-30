@@ -27,6 +27,17 @@ class TemporaryDirectoryTestCase(unittest.TestCase):
         self.tmp = Path(temporary.name)
 
 
+class SnapshotTests(TemporaryDirectoryTestCase):
+    def test_snapshot_notices_an_empty_directory(self):
+        before = snapshot(self.tmp, skip=self.tmp / "work/out")
+        (self.tmp / "work/out").mkdir(parents=True)  # holds nothing but what is skipped
+        (self.tmp / "file").write_text("x", encoding="utf-8")
+        self.assertEqual(before, {"./": (0, 0)})
+        self.assertEqual(list(snapshot(self.tmp, skip=self.tmp / "work/out")), ["file"])
+        (self.tmp / "stray").mkdir()
+        self.assertEqual(set(snapshot(self.tmp, skip=self.tmp / "work/out")), {"file", "stray/"})
+
+
 class ChapterReplayTests(TemporaryDirectoryTestCase):
     def setUp(self):
         super().setUp()
@@ -76,10 +87,10 @@ class ChapterReplayTests(TemporaryDirectoryTestCase):
 
     def test_missing_records_are_unreplayable(self):
         (self.tmp / "empty").mkdir()
-        for name in ("empty", "absent"):
+        for name, reason in (("empty", "no_trace_records"), ("absent", "no_trace_folder")):
             with self.subTest(trace_dir=name):
                 outcome = self._replay("ch001", name + "-run", trace_dir=self.tmp / name)
-                self.assertEqual((outcome.replayable, outcome.reason), (False, "no_trace_records"))
+                self.assertEqual((outcome.replayable, outcome.reason), (False, reason))
 
     def test_engine_crash_is_unreplayable_not_a_crash(self):
         sandbox = self._sandbox("ch001")
@@ -130,7 +141,21 @@ class ChapterReplayTests(TemporaryDirectoryTestCase):
         def resolve_name(_provider, *, stage, prompt):
             socket.getaddrinfo("localhost", 9)
 
-        for answer in (call_provider, start_process, connect, connect_ex, send_datagram, resolve_name):
+        def send_message(_provider, *, stage, prompt):
+            with socket.socket(type=socket.SOCK_DGRAM) as connection:
+                connection.sendmsg([b""], [], 0, ("127.0.0.1", 9))
+
+        def run_in_shell(_provider, *, stage, prompt):
+            os.system("true")
+
+        def spawn(_provider, *, stage, prompt):
+            os.waitpid(os.posix_spawn("/usr/bin/true", ["true"], {}), 0)
+
+        def spawn_from_path(_provider, *, stage, prompt):
+            os.waitpid(os.posix_spawnp("true", ["true"], {}), 0)
+
+        for answer in (call_provider, start_process, connect, connect_ex, send_datagram, resolve_name,
+                       send_message, run_in_shell, spawn, spawn_from_path):
             name = answer.__name__
             with self.subTest(name), patch.object(ReplayProvider, "answer", answer):
                 outcome = self._replay("ch001", name)
@@ -174,14 +199,15 @@ class ChapterReplayTests(TemporaryDirectoryTestCase):
         self._replay("ch001", sandbox=sandbox)
         self.assertEqual({path.name for path in out_dir.iterdir()}, {"chapter.json", "staged.md", "engine.log"})
         outcome = self._replay("ch001", sandbox=sandbox, trace_dir=self.tmp / "absent")
-        self.assertEqual(outcome.reason, "no_trace_records")
+        self.assertEqual(outcome.reason, "no_trace_folder")
         self.assertEqual({path.name for path in out_dir.iterdir()}, {"chapter.json"})
 
     def test_replay_restores_everything_it_replaces(self):
         def state():
             return (dict(os.environ), self.engine.runner_cls.run, self.engine.providers_module._run_provider_process,
                     subprocess.Popen.__init__, socket.socket.connect, socket.socket.connect_ex,
-                    socket.socket.sendto, socket.getaddrinfo, time.sleep,
+                    socket.socket.sendto, socket.socket.sendmsg, socket.getaddrinfo, time.sleep,
+                    os.system, os.posix_spawn, os.posix_spawnp,
                     getattr(self.engine.shared_root_owner, self.engine.shared_root_attr))
         before = state()
         self._replay("ch001")

@@ -19,9 +19,14 @@ CONFIGS = (
 
 
 def snapshot(root: Path, *, skip: Path | None = None) -> dict[str, tuple[int, int]]:
-    """Return the size and mtime of every file under root, leaving out the ``skip`` subtree."""
+    """Return the size and mtime of every file under root, leaving out the ``skip`` subtree.
+
+    An empty directory is listed too, with a slash after its name and zeros.
+    """
     files: dict[str, tuple[int, int]] = {}
     for directory, names, filenames in os.walk(root):
+        if not names and not filenames:
+            files[f"{Path(directory).relative_to(root).as_posix()}/"] = (0, 0)
         names[:] = [name for name in names if Path(directory, name) != skip]
         for filename in filenames:
             path = Path(directory, filename)

@@ -74,7 +74,11 @@ def load_recorded_calls(trace_dir: Path, *, chapter_id: str | None = None) -> tu
 
     With ``chapter_id``, a record that names no chapter counts as skipped because
     it cannot be attributed. Records of other chapters are left out uncounted.
+
+    Raises FileNotFoundError when there is no such folder, which an empty one is not.
     """
+    if not trace_dir.is_dir():
+        raise FileNotFoundError(f"No trace folder: {trace_dir}")
     calls: list[RecordedCall] = []
     skipped = 0
     for path in trace_dir.glob("*.json"):  # Path.glob also matches hidden files

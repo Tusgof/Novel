@@ -9,9 +9,10 @@ import json
 from pathlib import Path
 import re
 import shutil
+import sys
 import tempfile
 
-from novel_engine.replay.chapter_replay import ChapterOutcome, replay_chapter
+from novel_engine.replay.chapter_replay import ChapterOutcome, replay_chapter, require_safe_name
 from novel_engine.replay.engines import EngineHandle, load_engine
 from novel_engine.replay.runs import RecordedRun, discover_runs, registered_ids
 from novel_engine.replay.sandbox import (
@@ -21,7 +22,7 @@ from novel_engine.replay.sandbox import (
 TRACKED_AT = ("auto", "worktree", "run-date")
 GATE = {"replayable_chapters": 20, "replayable_novels": 3, "replayable_quarantined": 1}  # the least accepted
 # Reasons that other tracked files cannot change.
-FINAL_REASONS = ("no_trace_records", "real_call_attempted")
+FINAL_REASONS = ("no_trace_folder", "no_trace_records", "real_call_attempted")
 ID_KEYS = ("novel_id", "run_id", "chapter_id")
 COMPARED_KEYS = ("replayable", "reason", "served", "staged_sha256", "status", "error", "sentinel_counts")
 
@@ -33,8 +34,7 @@ class UnknownNovelError(ValueError):
 def folder_inside(root: Path, *names: str) -> Path:
     """Return root/names, which may get deleted, so every name must be safe and no link may lead elsewhere."""
     for name in names:
-        if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*", name):  # the engine's own rule for run IDs
-            raise ValueError(f"Not a single safe directory name: {name!r}")
+        require_safe_name(name)
     folder = root.joinpath(*names)
     if folder.resolve() != folder:
         raise ValueError(f"Folder is reached through a link: {folder}")
@@ -57,8 +57,9 @@ def read_entry(chapter_dir: Path, ids: dict) -> dict | None:
         and all(key in stored for key in COMPARED_KEYS)
         and {key: stored.get(key) for key in ID_KEYS} == ids
         and isinstance(stored["replayable"], bool)
-        and all(isinstance(stored[key], str) for key in ("reason", "status", "error"))
-        and re.fullmatch(r"worktree|[0-9a-f]{40}|[0-9a-f]{64}", str(stored.get("inputs")))
+        and all(isinstance(stored.get(key), str) for key in ("engine", "inputs", "reason", "status", "error"))
+        and (re.fullmatch(r"worktree|[0-9a-f]{40}|[0-9a-f]{64}", stored["inputs"])
+             or stored["inputs"] == "" and not stored["replayable"])  # the harness failed before it chose any
     )
     return stored if usable else None
 
@@ -97,16 +98,23 @@ class RunReplayer:
         With ``keep_inputs`` the files of a replayable chapter include what the sandbox took from the data root.
         """
         try:
+            if self.run.novel_folder in ("", ".", "..") or "/" in self.run.novel_folder:
+                raise ValueError(f"Not a single folder name: {self.run.novel_folder!r}")
             attempt_dir = Path(tempfile.mkdtemp(dir=self.work_dir))
-            sandbox = make_sandbox(attempt_dir / "ws")
-            if keep_inputs:
-                store_inputs(sandbox, attempt_dir / "inputs")
-            out_dir = attempt_dir / "out"
-            outcome = replay_chapter(
-                engine=self.engine, sandbox=sandbox, trace_dir=self.run.run_dir / "trace", run_id=self.run.run_id,
-                chapter_id=chapter_id, novel_id=self.run.novel_id, out_dir=out_dir)
-            if keep_inputs and outcome.replayable:
-                (attempt_dir / "inputs").rename(out_dir / "inputs")
+            sandbox_dir, inputs_dir, out_dir = (attempt_dir / name for name in ("ws", "inputs", "out"))
+            try:
+                sandbox = make_sandbox(sandbox_dir)
+                if keep_inputs:
+                    store_inputs(sandbox, inputs_dir)
+                outcome = replay_chapter(
+                    engine=self.engine, sandbox=sandbox, trace_dir=self.run.run_dir / "trace",
+                    run_id=self.run.run_id, chapter_id=chapter_id, novel_id=self.run.novel_id, out_dir=out_dir)
+                if keep_inputs and outcome.replayable:
+                    inputs_dir.rename(out_dir / "inputs")
+            finally:  # only the outcome's own files are still needed
+                for folder in (sandbox_dir, inputs_dir):
+                    if folder.exists():
+                        shutil.rmtree(folder)
         except Exception as exc:  # whatever is wrong with this chapter, the others still get their turn
             return self._failure(chapter_id, exc, inputs), None
         return outcome, out_dir
@@ -134,38 +142,74 @@ class RunReplayer:
                     return second
         return first
 
-    def _replace_result(
-        self, chapter_id: str, results_dir: Path, attempt: Callable[[], tuple[ChapterOutcome, Path | None]],
-    ) -> ChapterOutcome:
-        """Make the attempt and put its files, if any, in ``results_dir`` in place of older ones."""
+    def _store(self, files: Path, target: Path) -> None:
+        """Put the folder in place of an older one, which is back if that fails or is interrupted."""
+        target.parent.mkdir(parents=True, exist_ok=True)
+        replaced = Path(tempfile.mkdtemp(dir=self.work_dir)) / "replaced"
         try:
-            target = folder_inside(results_dir, self.run.novel_id, self.run.run_id, chapter_id)
-            if self.run.novel_folder in ("", ".", "..") or "/" in self.run.novel_folder:
-                raise ValueError(f"Not a single folder name: {self.run.novel_folder!r}")
             if target.exists():
-                # One step, so that stopping here cannot leave half of an entry behind.
-                target.rename(Path(tempfile.mkdtemp(dir=self.work_dir)) / "replaced")
-            outcome, files = attempt()
-            if files is not None:
-                target.parent.mkdir(parents=True, exist_ok=True)
-                files.rename(target)
-        except Exception as exc:
-            return self._failure(chapter_id, exc)
-        return outcome
+                target.rename(replaced)
+            files.rename(target)
+        except BaseException:
+            if replaced.exists() and not target.exists():
+                replaced.rename(target)
+            raise
+
+    def _store_failure(self, outcome: ChapterOutcome, target: Path) -> None:
+        files = Path(tempfile.mkdtemp(dir=self.work_dir)) / "out"
+        files.mkdir()
+        write_json(files / "chapter.json", outcome.to_dict())
+        self._store(files, target)
 
     def replay(self, chapter_id: str, *, results_dir: Path, tracked_at: str) -> ChapterOutcome:
-        """Replay the chapter from the data root's files, picked by ``tracked_at``, one of TRACKED_AT."""
-        return self._replace_result(chapter_id, results_dir, lambda: self._best_attempt(chapter_id, tracked_at))
+        """Replay the chapter from the data root's files, picked by ``tracked_at``, one of TRACKED_AT.
+
+        A harness failure is stored like any other outcome, but never in place of a good entry.
+        Failures are also named on stderr, because one that is not stored leaves no other trace.
+        """
+        ids = dict(zip(ID_KEYS, (self.run.novel_id, self.run.run_id, chapter_id)))
+        note = ""
+        try:
+            target = folder_inside(results_dir, *ids.values())
+        except ValueError as exc:  # an unsafe name, or a link: there is no safe place to store anything
+            outcome, note = self._failure(chapter_id, exc), "; not stored"
+        else:
+            try:
+                outcome, files = self._best_attempt(chapter_id, tracked_at)
+                if files is not None:
+                    self._store(files, target)
+            except Exception as exc:
+                outcome, files = self._failure(chapter_id, exc), None
+            if files is None:
+                if _is_good_entry(results_dir, ids):
+                    note = "; the stored entry was kept"
+                else:
+                    try:
+                        self._store_failure(outcome, target)
+                    except Exception:
+                        note = "; not stored"
+        if outcome.reason.startswith("harness_error:"):
+            print(f"{' '.join(ids.values())}: {outcome.reason}{note}", file=sys.stderr)
+        return outcome
 
     def replay_stored(self, chapter_id: str, *, results_dir: Path, inputs_dir: Path, inputs: str) -> ChapterOutcome:
-        """Replay the chapter from the inputs a reference entry stores; ``inputs`` says where they came from."""
+        """Replay the chapter from the inputs a reference entry stores; ``inputs`` says where they came from.
+
+        A harness failure is only returned.
+        """
         def make_sandbox(dest: Path) -> Sandbox:
             return restore_sandbox(
                 inputs_dir=inputs_dir, code_root=self.code_root, novel_folder=self.run.novel_folder,
                 dest=dest, inputs=inputs)
 
-        return self._replace_result(
-            chapter_id, results_dir, lambda: self._attempt(chapter_id, make_sandbox, inputs, keep_inputs=False))
+        try:
+            target = folder_inside(results_dir, self.run.novel_id, self.run.run_id, chapter_id)
+            outcome, files = self._attempt(chapter_id, make_sandbox, inputs, keep_inputs=False)
+            if files is not None:
+                self._store(files, target)
+        except Exception as exc:
+            return self._failure(chapter_id, exc)
+        return outcome
 
 
 def _is_good_entry(reference_dir: Path, ids: dict) -> bool:
@@ -245,9 +289,9 @@ def build_reference(
     """Replay the recorded chapters and return the summary written to ``<out_root>/reference``.
 
     Replayable entries that hold their inputs are kept as they are, unless ``replace`` is set.
-    ``novels`` limits what is attempted. The summary always lists every stored chapter, plus
-    the chapters of this build that the harness failed on, which leave no entry. It is removed
-    first and written last, so a build that was stopped leaves none.
+    ``novels`` limits what is attempted. The summary always lists every stored chapter. It is
+    removed first and written last, so a build that was stopped leaves none. The result of an
+    earlier crosscheck is removed as well.
 
     ``tracked_at`` picks the tracked files: today's ("worktree"), those of the last commit
     before the run ("run-date"), or today's first and the commit's when that fails ("auto").
@@ -261,10 +305,10 @@ def build_reference(
     out_root = out_root.resolve()
     reference_dir, work_root = folder_inside(out_root, "reference"), folder_inside(out_root, "work")
     summary_path = reference_dir / "summary.json"
-    failures: list[dict] = []
     for folder in (reference_dir, work_root):
         folder.mkdir(parents=True, exist_ok=True)
-    summary_path.unlink(missing_ok=True)
+    for path in (summary_path, reference_dir / "crosscheck.json"):
+        path.unlink(missing_ok=True)
     for run in discover(data_root):
         if novels is not None and run.novel_id not in novels:
             continue
@@ -276,12 +320,10 @@ def build_reference(
                 ids = dict(zip(ID_KEYS, (run.novel_id, run.run_id, chapter["chapter_id"])))
                 if not replace and _is_good_entry(reference_dir, ids):
                     continue
-                outcome = replayer.replay(ids["chapter_id"], results_dir=reference_dir, tracked_at=tracked_at)
-                if outcome.reason.startswith("harness_error:"):
-                    failures.append(outcome.to_dict())
+                replayer.replay(ids["chapter_id"], results_dir=reference_dir, tracked_at=tracked_at)
         finally:
             shutil.rmtree(work_dir)
-    summary = _summarize(_stored_outcomes(reference_dir) + failures)
+    summary = _summarize(_stored_outcomes(reference_dir))
     write_json(summary_path, summary)
     return summary
 
@@ -300,9 +342,12 @@ def crosscheck(*, data_root: Path, out_root: Path) -> dict:
 
     ``matched`` counts the chapters without a finding. A chapter that has a staged file in
     the reference set but none in the run is listed in ``no_recorded_file``, and so is one
-    whose run is gone or no longer reports it.
+    whose run is gone or no longer reports it. One that is reached through a link is not read;
+    it is listed in ``differs`` as a harness error, the way a comparison reports it.
     """
-    reference_dir = out_root / "reference"
+    reference_dir = folder_inside(out_root.resolve(), "reference")
+    result_path = reference_dir / "crosscheck.json"
+    result_path.unlink(missing_ok=True)  # an earlier result must not outlive a check that fails
     summary = json.loads((reference_dir / "summary.json").read_text(encoding="utf-8"))
     recorded_chapters = {
         (run.novel_id, run.run_id, chapter["chapter_id"]): (run.run_dir, chapter["status"])
@@ -316,9 +361,13 @@ def crosscheck(*, data_root: Path, out_root: Path) -> dict:
         if tuple(ids.values()) not in recorded_chapters:
             no_recorded_file.append(ids)
             continue
+        try:
+            staged = folder_inside(reference_dir, *ids.values(), "staged.md")
+        except ValueError as exc:  # an unsafe name, or a link
+            differs.append({**ids, "kind": "harness_error", "error_type": type(exc).__name__})
+            continue
         run_dir, recorded_status = recorded_chapters[tuple(ids.values())]
         chapter_id = entry["chapter_id"]
-        staged = reference_dir.joinpath(*ids.values()) / "staged.md"
         recorded = run_dir / "_staged_output" / chapter_id / f"{chapter_id}.md"
 
         kinds = []
@@ -332,5 +381,5 @@ def crosscheck(*, data_root: Path, out_root: Path) -> dict:
         differs += [{**ids, "kind": kind} for kind in kinds]
         matched += not missing and not kinds
     result = {"matched": matched, "differs": differs, "no_recorded_file": no_recorded_file}
-    write_json(reference_dir / "crosscheck.json", result)
+    write_json(result_path, result)
     return result

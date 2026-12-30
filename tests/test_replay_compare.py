@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 from datetime import datetime, timedelta
 import io
 import json
@@ -61,6 +61,12 @@ class CompareTests(unittest.TestCase):
         with redirect_stdout(printed):
             code = main(["compare", "--data-root", str(self.data_root), "--out", str(self.out), *arguments])
         return code, printed.getvalue()
+
+    def _plant_stale_candidate(self, *chapter_ids):
+        """Leave what an earlier comparison would have left for the chapters."""
+        for chapter_id in chapter_ids or self.fixture.chapter_ids:
+            (self.candidate / chapter_id).mkdir(parents=True, exist_ok=True)
+            (self.candidate / chapter_id / "chapter.json").write_text("{}", encoding="utf-8")
 
     def _mismatch(self, chapter_id, keys, **more):
         return {"novel_id": self.fixture.novel_id, "run_id": self.fixture.run_id, "chapter_id": chapter_id,
@@ -149,8 +155,10 @@ class CompareTests(unittest.TestCase):
         self.assertEqual(self._main()[0], 0)
         shutil.rmtree(self.run_dir / "trace")
         self._build(replace=True)
-        self.assertEqual(self._main(), (4, "compared: 0\nmatched: 0\nmismatches: 0\n"))
-        self.assertEqual(self._compare(), {"compared": 0, "matched": 0, "mismatches": []})
+        self.assertEqual(self._main(), (4, "engine: novel_engine\nreference engines: none\n"
+                                           "compared: 0\nmatched: 0\nmismatches: 0\n"))
+        self.assertEqual(self._compare(), {"engine": "novel_engine", "reference_engines": [],
+                                           "compared": 0, "matched": 0, "mismatches": []})
 
     def test_an_unreadable_summary_fails_with_a_message(self):
         self.assertEqual(self._main()[0], 0)
@@ -200,6 +208,7 @@ class CompareTests(unittest.TestCase):
                  "of a run that is gone": lambda: shutil.rmtree(self.run_dir)}
         for case, damage in steps.items():
             damage()
+            self._plant_stale_candidate()
             with self.subTest(case):
                 self.assertEqual(self._compare()["mismatches"][0], self._mismatch("ch001", ["inputs_missing"]))
                 self.assertFalse((self.candidate / "ch001").exists())
@@ -217,6 +226,7 @@ class CompareTests(unittest.TestCase):
                 is_folder = path.is_dir()
                 path.rename(moved)
                 path.symlink_to(moved, target_is_directory=is_folder)
+                self._plant_stale_candidate("ch001")
                 self.assertEqual(self._compare()["mismatches"], expected)
                 self.assertFalse((self.candidate / "ch001").exists())
                 path.unlink()
@@ -243,8 +253,10 @@ class CompareTests(unittest.TestCase):
         for case, listed in {"absent": chapters[1:],
                              "listed as not replayable": [{**chapters[0], "replayable": False}, chapters[1]]}.items():
             self._edit_json(summary_path, chapters=listed)
+            self._plant_stale_candidate("ch001")
             with self.subTest(case):
                 self.assertEqual(self._compare()["mismatches"], [self._mismatch("ch001", ["not_in_summary"])])
+                self.assertFalse((self.candidate / "ch001").exists())
         stored = json.loads(path.read_text(encoding="utf-8"))
         path.write_text("{", encoding="utf-8")  # it may have been replayable
         self.assertEqual(self._compare()["mismatches"], [self._mismatch("ch001", ["not_in_summary"])])
@@ -274,8 +286,10 @@ class CompareTests(unittest.TestCase):
                     path.unlink()
                 else:
                     path.write_text(content, encoding="utf-8")
+                self._plant_stale_candidate("ch001")
                 summary = self._compare()
                 self.assertEqual(summary["mismatches"], [self._mismatch("ch001", ["reference_missing"])])
+                self.assertFalse((self.candidate / "ch001").exists())
                 self.assertEqual(summary["matched"], 1)
 
     def test_the_same_failure_on_both_sides_is_not_a_match(self):
@@ -307,9 +321,44 @@ class CompareTests(unittest.TestCase):
 
     def test_a_run_that_is_gone_is_a_mismatch(self):
         shutil.rmtree(self.run_dir)
+        self._plant_stale_candidate()
         self.assertEqual(self._compare()["mismatches"], [
-            self._mismatch(chapter_id, ["harness_error"], error_type="LookupError")
-            for chapter_id in self.fixture.chapter_ids])
+            self._mismatch(chapter_id, ["run_missing"]) for chapter_id in self.fixture.chapter_ids])
+        self.assertEqual(list(self.candidate.iterdir()), [])
+        self.assertIn("ch001: run_missing\n", self._main()[1])
+
+    def test_a_linked_reference_chapter_is_refused_and_its_old_candidate_removed(self):
+        moved = self.tmp / "moved"
+        (self.reference / "ch001").rename(moved)
+        (self.reference / "ch001").symlink_to(moved, target_is_directory=True)
+        self._plant_stale_candidate("ch001")
+        before = snapshot(moved)
+        self.assertEqual(self._compare()["mismatches"],
+                         [self._mismatch("ch001", ["harness_error"], error_type="ValueError")])
+        self.assertFalse((self.candidate / "ch001").exists())
+        self.assertEqual(snapshot(moved), before)
+
+    def test_the_summary_names_the_engines(self):
+        summary = self._compare()
+        self.assertEqual((summary["engine"], summary["reference_engines"]), ("novel_engine", ["novel_pipeline"]))
+        self._edit_json(self.reference / "ch002/chapter.json", engine="another_engine")
+        self.assertEqual(self._compare()["reference_engines"], ["another_engine", "novel_pipeline"])
+        self.assertIn("engine: novel_engine\nreference engines: another_engine, novel_pipeline\n", self._main()[1])
+
+    def test_an_engine_is_not_compared_with_itself_unless_told_to(self):
+        self.assertEqual(self._main()[0], 0)
+        errors = io.StringIO()
+        with redirect_stderr(errors), patch.object(reference, "replay_chapter") as replay:
+            self.assertEqual(self._main("--engine", "novel_pipeline"), (4, ""))
+        replay.assert_not_called()
+        self.assertRegex(errors.getvalue(), r"\Aerror: [^\n]*novel_pipeline[^\n]*--allow-same-engine[^\n]*\n\Z")
+        self.assertFalse((self.out / "candidate/summary.json").exists())  # not the verdict asked for
+        code, printed = self._main("--engine", "novel_pipeline", "--allow-same-engine")
+        self.assertEqual(code, 0)
+        self.assertIn("engine: novel_pipeline\nreference engines: novel_pipeline\n", printed)
+        # A second engine in the reference set gives the comparison something to prove.
+        self._edit_json(self.reference / "ch002/chapter.json", engine="another_engine")
+        self.assertEqual(self._main("--engine", "novel_pipeline")[0], 0)
 
     def test_a_lost_recording_is_a_mismatch(self):
         shutil.rmtree(self.run_dir / "trace")
@@ -388,7 +437,8 @@ class CompareTests(unittest.TestCase):
     def test_cli_reports_mismatches_without_chapter_text(self):
         code, printed = self._main()
         self.assertEqual(code, 0)
-        self.assertEqual(printed, "compared: 2\nmatched: 2\nmismatches: 0\n")
+        self.assertEqual(printed, "engine: novel_engine\nreference engines: novel_pipeline\n"
+                                  "compared: 2\nmatched: 2\nmismatches: 0\n")
         self._edit_json(self.reference / "ch002/chapter.json", error="another message")
         with self._changed_output():
             code, printed = self._main("--engine", "novel_engine")

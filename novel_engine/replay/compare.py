@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from contextlib import suppress
 import json
 from pathlib import Path
 import shutil
@@ -15,6 +16,10 @@ from novel_engine.replay.sandbox import has_inputs
 
 
 HARNESS_ERROR = "harness_error"
+
+
+class SameEngineError(ValueError):
+    """The candidate is the only engine the reference set was built with."""
 
 
 def _listed_chapters(reference_dir: Path) -> list[dict] | None:
@@ -42,6 +47,26 @@ def _unlisted_chapters(reference_dir: Path, listed: list[dict]) -> list[dict]:
     return unlisted
 
 
+def _reference_engines(reference_dir: Path, chapters: list[dict]) -> list[str]:
+    """Return the engines that built the chapters, leaving out entries that cannot be compared."""
+    engines = set()
+    for ids in chapters:
+        try:
+            entry = read_entry(folder_inside(reference_dir, *ids.values()), ids)
+        except ValueError:  # an unsafe ID, or a link
+            continue
+        if entry is not None and entry["replayable"]:
+            engines.add(entry["engine"])
+    return sorted(engines)
+
+
+def _remove_old_result(candidate_dir: Path, ids: dict) -> None:
+    """Remove what an earlier comparison left for the chapter; raises ValueError for an unsafe ID or a link."""
+    old = folder_inside(candidate_dir, *ids.values())
+    if old.exists():
+        shutil.rmtree(old)
+
+
 def _harness_error(error_type: str) -> dict:
     return {"keys": [HARNESS_ERROR], "error_type": error_type}
 
@@ -52,6 +77,7 @@ def _compare_chapter(
 ) -> dict:
     """Return the keys that differ, with the exception type when the harness failed."""
     try:
+        _remove_old_result(candidate_dir, ids)
         chapter_dir = folder_inside(reference_dir, *ids.values())
         reference = read_entry(chapter_dir, ids)
         # An outcome that is not replayable proves nothing: the candidate may fail the same way.
@@ -62,7 +88,7 @@ def _compare_chapter(
     except ValueError as exc:  # an unsafe ID, or a link
         return _harness_error(type(exc).__name__)
     if run is None:  # the recording this chapter came from is gone
-        return _harness_error("LookupError")
+        return {"keys": ["run_missing"]}
 
     work_dir = Path(tempfile.mkdtemp(dir=work_root))
     try:
@@ -82,6 +108,7 @@ def _compare_chapter(
 
 def compare_candidate(
     *, data_root: Path, code_root: Path, out_root: Path, engine_name: str = "novel_engine",
+    allow_same_engine: bool = False,
 ) -> dict:
     """Replay every replayable reference chapter from the inputs its entry stores.
 
@@ -90,6 +117,9 @@ def compare_candidate(
     Returns the summary written to ``<out_root>/candidate``. It names what differs but
     quotes nothing; the candidate's chapter.json files hold the details. A stored chapter
     that the reference summary leaves out is a mismatch, so a partial comparison cannot pass.
+
+    Raises SameEngineError when the candidate built the whole reference set itself, because
+    such a comparison proves nothing, unless ``allow_same_engine`` is set.
     """
     engine = load_engine(engine_name)
     out_root = out_root.resolve()
@@ -102,6 +132,9 @@ def compare_candidate(
 
     listed = _listed_chapters(reference_dir)
     chapters = listed or []
+    reference_engines = _reference_engines(reference_dir, chapters)
+    if reference_engines == [engine.name] and not allow_same_engine:
+        raise SameEngineError(f"{engine.name} built the whole reference set, so comparing it proves nothing")
     unlisted = _unlisted_chapters(reference_dir, chapters)
     runs = {(run.novel_id, run.run_id): run for run in discover(data_root)} if chapters else {}
     matched, mismatches = 0, []
@@ -114,8 +147,12 @@ def compare_candidate(
             mismatches.append({**ids, **difference})
         else:
             matched += 1
-    mismatches += [{**ids, "keys": ["not_in_summary"]} for ids in unlisted]
-    summary = {"compared": len(chapters) + len(unlisted), "matched": matched, "mismatches": mismatches}
+    for ids in unlisted:
+        with suppress(ValueError):  # nothing can be stored under an unsafe ID, and links are left alone
+            _remove_old_result(candidate_dir, ids)
+        mismatches.append({**ids, "keys": ["not_in_summary"]})
+    summary = {"engine": engine.name, "reference_engines": reference_engines,
+               "compared": len(chapters) + len(unlisted), "matched": matched, "mismatches": mismatches}
     if listed is None:
         summary["reference_summary"] = "missing or unreadable"
     write_json(summary_path, summary)

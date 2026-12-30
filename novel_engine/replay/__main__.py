@@ -14,9 +14,9 @@ from novel_engine.replay.output_path import would_be_tracked
 CODE_ROOT = Path(__file__).resolve().parents[2]
 
 
-def _refuse(message: str) -> int:
+def _refuse(message: str, code: int = 2) -> int:
     print(f"error: {message}", file=sys.stderr)
-    return 2
+    return code
 
 
 def _build_reference(args: argparse.Namespace, out_root: Path) -> int:
@@ -43,9 +43,15 @@ def _crosscheck(args: argparse.Namespace, out_root: Path) -> int:
 
 
 def _compare(args: argparse.Namespace, out_root: Path) -> int:
-    summary = compare.compare_candidate(
-        data_root=args.data_root, code_root=CODE_ROOT, out_root=out_root, engine_name=args.engine)
+    try:
+        summary = compare.compare_candidate(
+            data_root=args.data_root, code_root=CODE_ROOT, out_root=out_root, engine_name=args.engine,
+            allow_same_engine=args.allow_same_engine)
+    except compare.SameEngineError as exc:
+        return _refuse(f"{exc}; use --allow-same-engine to do it anyway", code=4)
     mismatches = summary["mismatches"]
+    print(f"engine: {summary['engine']}")
+    print(f"reference engines: {', '.join(summary['reference_engines']) or 'none'}")
     print(f"compared: {summary['compared']}")
     print(f"matched: {summary['matched']}")
     print(f"mismatches: {len(mismatches)}")
@@ -82,6 +88,9 @@ def main(argv: list[str] | None = None) -> int:
         "compare", parents=[shared],
         help="replay the reference set with another engine; exit code 4 unless every chapter matches")
     candidate.add_argument("--engine", choices=("novel_engine", "novel_pipeline"), default="novel_engine")
+    candidate.add_argument(
+        "--allow-same-engine", action="store_true",
+        help="compare even when this engine built the whole reference set, which proves nothing about another")
     candidate.set_defaults(handler=_compare)
 
     args = parser.parse_args(argv)
