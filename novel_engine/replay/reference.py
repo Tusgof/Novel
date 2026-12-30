@@ -22,7 +22,7 @@ GATE = {"replayable_chapters": 20, "replayable_novels": 3, "replayable_quarantin
 FINAL_REASONS = ("no_trace_records", "real_call_attempted")
 
 
-def _folder_inside(root: Path, *names: str) -> Path:
+def folder_inside(root: Path, *names: str) -> Path:
     """Return root/names, which may get deleted, so every name must be safe and no link may lead elsewhere."""
     for name in names:
         if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*", name):  # the engine's own rule for run IDs
@@ -40,7 +40,7 @@ def _run_date_commit(data_root: Path, run: RecordedRun) -> str | None:
         return None
 
 
-class _RunReplayer:
+class RunReplayer:
     """Replay the chapters of one run, each in a sandbox of its own under ``work_dir``.
 
     Separate sandboxes keep what one chapter promotes, or fails to copy, away from the next.
@@ -75,6 +75,8 @@ class _RunReplayer:
         return outcome, out_dir
 
     def _best_attempt(self, chapter_id: str, tracked_at: str) -> tuple[ChapterOutcome, Path | None]:
+        if tracked_at not in TRACKED_AT:
+            return self._attempt(chapter_id, tracked_at)
         if tracked_at == "run-date":
             commit = _run_date_commit(self.data_root, self.run)
             if commit is None:
@@ -89,10 +91,13 @@ class _RunReplayer:
                     return second
         return first
 
-    def replay(self, chapter_id: str, *, reference_dir: Path, tracked_at: str) -> ChapterOutcome:
-        """Replay the chapter and put its files, if any, in the reference set in place of older ones."""
+    def replay(self, chapter_id: str, *, results_dir: Path, tracked_at: str) -> ChapterOutcome:
+        """Replay the chapter and put its files, if any, in ``results_dir`` in place of older ones.
+
+        ``tracked_at`` is one of TRACKED_AT, or the commit to take the tracked files from.
+        """
         try:
-            target = _folder_inside(reference_dir, self.run.novel_id, self.run.run_id, chapter_id)
+            target = folder_inside(results_dir, self.run.novel_id, self.run.run_id, chapter_id)
             if self.run.novel_folder in ("", ".", "..") or "/" in self.run.novel_folder:
                 raise ValueError(f"Not a single folder name: {self.run.novel_folder!r}")
             if target.exists():
@@ -132,11 +137,11 @@ def _summarize(outcomes: list[ChapterOutcome]) -> dict:
     }
 
 
-def _write_json(path: Path, payload: dict) -> None:
+def write_json(path: Path, payload: dict) -> None:
     path.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
 
-def _discover(data_root: Path) -> list[RecordedRun]:
+def discover(data_root: Path) -> list[RecordedRun]:
     return discover_runs(data_root, data_root / "00_Config" / "novel_registry.json")
 
 
@@ -158,24 +163,24 @@ def build_reference(
         raise ValueError(f"tracked_at must be one of {TRACKED_AT}, got {tracked_at!r}")
     engine = load_engine(engine_name)
     out_root = out_root.resolve()
-    reference_dir, work_root = _folder_inside(out_root, "reference"), _folder_inside(out_root, "work")
+    reference_dir, work_root = folder_inside(out_root, "reference"), folder_inside(out_root, "work")
     outcomes: list[ChapterOutcome] = []
     for folder in (reference_dir, work_root):
         folder.mkdir(parents=True, exist_ok=True)
-    for run in _discover(data_root):
+    for run in discover(data_root):
         if novels is not None and run.novel_id not in novels:
             continue
         work_dir = Path(tempfile.mkdtemp(dir=work_root))
         try:
-            replayer = _RunReplayer(
+            replayer = RunReplayer(
                 engine=engine, data_root=data_root, code_root=code_root, run=run, work_dir=work_dir)
             for chapter in run.chapters:
                 outcomes.append(
-                    replayer.replay(chapter["chapter_id"], reference_dir=reference_dir, tracked_at=tracked_at))
+                    replayer.replay(chapter["chapter_id"], results_dir=reference_dir, tracked_at=tracked_at))
         finally:
             shutil.rmtree(work_dir)
     summary = _summarize(outcomes)
-    _write_json(reference_dir / "summary.json", summary)
+    write_json(reference_dir / "summary.json", summary)
     return summary
 
 
@@ -199,7 +204,7 @@ def crosscheck(*, data_root: Path, out_root: Path) -> dict:
     summary = json.loads((reference_dir / "summary.json").read_text(encoding="utf-8"))
     recorded_chapters = {
         (run.novel_id, run.run_id, chapter["chapter_id"]): (run.run_dir, chapter["status"])
-        for run in _discover(data_root) for chapter in run.chapters
+        for run in discover(data_root) for chapter in run.chapters
     }
     matched, differs, no_recorded_file = 0, [], []
     for entry in summary["chapters"]:
@@ -225,5 +230,5 @@ def crosscheck(*, data_root: Path, out_root: Path) -> dict:
         differs += [{**ids, "kind": kind} for kind in kinds]
         matched += not missing and not kinds
     result = {"matched": matched, "differs": differs, "no_recorded_file": no_recorded_file}
-    _write_json(reference_dir / "crosscheck.json", result)
+    write_json(reference_dir / "crosscheck.json", result)
     return result

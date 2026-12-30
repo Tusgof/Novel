@@ -6,7 +6,7 @@ import argparse
 import json
 from pathlib import Path
 
-from novel_engine.replay import reference
+from novel_engine.replay import compare, reference
 
 
 CODE_ROOT = Path(__file__).resolve().parents[2]
@@ -32,6 +32,19 @@ def _crosscheck(args: argparse.Namespace, out_root: Path) -> int:
     return 0
 
 
+def _compare(args: argparse.Namespace, out_root: Path) -> int:
+    summary = compare.compare_candidate(
+        data_root=args.data_root, code_root=CODE_ROOT, out_root=out_root, engine_name=args.engine)
+    mismatches = summary["mismatches"]
+    print(f"compared: {summary['compared']}")
+    print(f"matched: {summary['matched']}")
+    print(f"mismatches: {len(mismatches)}")
+    for item in mismatches:
+        error_type = f" ({item['error_type']})" if "error_type" in item else ""
+        print(f"  {item['novel_id']} {item['run_id']} {item['chapter_id']}: {', '.join(item['keys'])}{error_type}")
+    return 0 if summary["compared"] > 0 and not mismatches else 4
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python3 -m novel_engine.replay", description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
@@ -48,6 +61,12 @@ def main(argv: list[str] | None = None) -> int:
     check = commands.add_parser(
         "crosscheck", parents=[shared], help="compare the reference set with what the runs recorded")
     check.set_defaults(handler=_crosscheck)
+
+    candidate = commands.add_parser(
+        "compare", parents=[shared],
+        help="replay the reference set with another engine; exit code 4 unless every chapter matches")
+    candidate.add_argument("--engine", choices=("novel_engine", "novel_pipeline"), default="novel_engine")
+    candidate.set_defaults(handler=_compare)
 
     args = parser.parse_args(argv)
     args.data_root = args.data_root.resolve()
