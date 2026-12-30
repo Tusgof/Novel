@@ -24,6 +24,7 @@ class OutputGuardrailTests(unittest.TestCase):
         self.guardrails.NOVEL_ROOT = self.root
         self.guardrails.activate_novel({"slug": "horror-game-developer", "folder": "Horror Game Developer"})
 
+    # A real run never calls check_hgd_title_fallbacks, so this is not cover for production.
     def test_hgd_title_fallback_guardrail_flags_english_titles(self):
         """Output guardrail catches HGD English title fallback in output and MoonRead manifest."""
         self.guardrails.HGD = self.root / "Horror Game Developer"
@@ -376,6 +377,7 @@ class OutputGuardrailTests(unittest.TestCase):
         self.assertTrue(any("four_day_time_skip" in issue for issue in issues))
         self.assertEqual(resolved_issues, [])
 
+    # A real run never calls check_hgd_truncation_against_source, so this is not cover for production.
     def test_hgd_truncation_guardrail_flags_short_output_against_source(self):
         """Output guardrail catches HGD chapters that are much shorter than their source."""
         self.guardrails.HGD = self.root / "Horror Game Developer"

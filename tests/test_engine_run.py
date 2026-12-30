@@ -71,6 +71,18 @@ class AssemblyTests(unittest.TestCase):
             self.assertEqual(assemble_chapter_markdown(body, title=title), f"# {title}\n\n{body}\n")
 
 
+class CheckpointTests(unittest.TestCase):
+    def test_lean_checkpoint_rejects_changed_dependency_hash(self):
+        path = Path(self.enterContext(tempfile.TemporaryDirectory())) / "checkpoint.json"
+        inputs = {"stage": "refinement", "source_hash": "source-v1", "glossary_hash": "glossary-v1",
+                  "prompt_hash": "prompt-v1", "dependencies": {"literal_hash": "literal-v1"}}
+        expected = checkpoints.checkpoint_input_hash(**inputs)
+        path.write_text(json.dumps({"input_hash": expected, "draft": {}}), encoding="utf-8")
+        self.assertIsNotNone(checkpoints.read_matching_checkpoint(path, expected))
+        changed = checkpoints.checkpoint_input_hash(**{**inputs, "glossary_hash": "glossary-v2"})
+        self.assertIsNone(checkpoints.read_matching_checkpoint(path, changed))
+
+
 def signature(text: str) -> str:
     return re.sub(r"\s+", "", text)
 

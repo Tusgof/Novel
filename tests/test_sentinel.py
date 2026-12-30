@@ -217,7 +217,7 @@ class ScanTests(unittest.TestCase):
         self.assertTrue(any(f.category == "approved_glossary_leakage" and f.severity == "blocker" for f in findings))
         self.assertFalse(any("Pronoun Policy.md" in f.path for f in findings))
 
-    def test_sentinel_existing_guardrail_preserves_windows_path_for_registry_scope(self):
+    def test_sentinel_existing_guardrail_preserves_whole_path_for_registry_scope(self):
         """The whole path of an existing-guardrail issue survives, so the registry scope still matches it."""
         issue_path = self.root / "Sample Novel" / "05_Output" / "ch004" / "ch004.md"
 

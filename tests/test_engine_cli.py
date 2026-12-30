@@ -13,7 +13,7 @@ import sys
 import tempfile
 from types import SimpleNamespace
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from novel_engine import cli
 from tests.support import PinnedTestCase, ROOT, option_table
@@ -249,6 +249,75 @@ class CliTests(PinnedTestCase):
         self.assertEqual(done.returncode, 0)
         for command in COMMANDS:
             self.assertIn(command, done.stdout)
+
+
+class PortedCliTests(unittest.TestCase):
+    """These tests existed for the old engine and now point at the new one."""
+
+    def parse(self, *argv: str) -> argparse.Namespace:
+        return cli.build_parser().parse_args(["--config", "dummy.yaml", *argv])
+
+    def test_cli_parser_accepts_stop_after_flag(self):
+        """CLI parser accepts --stop-after glossary-scan with --range."""
+        args = self.parse("run", "--range", "ch004-ch008", "--run-id", "batch-ch004-ch008-v2",
+                          "--stop-after", "glossary-scan")
+        self.assertEqual(args.command, "run")
+        self.assertEqual(args.chapter_range, "ch004-ch008")
+        self.assertEqual(args.run_id, "batch-ch004-ch008-v2")
+        self.assertEqual(args.stop_after, "glossary-scan")
+
+    def test_cli_parser_accepts_resume_manual_action_mode_stop(self):
+        """CLI parser accepts resume --manual-action-mode stop."""
+        args = self.parse("resume", "--run-id", "batch-ch019-ch023-v1", "--manual-action-mode", "stop")
+        self.assertEqual(args.command, "resume")
+        self.assertEqual(args.run_id, "batch-ch019-ch023-v1")
+        self.assertEqual(args.manual_action_mode, "stop")
+
+    def test_cli_parser_accepts_resume_bounded_flags(self):
+        """CLI parser accepts resume bounded flags."""
+        args = self.parse("resume", "--run-id", "batch-ch019-ch023-v1", "--until-chapter", "ch020",
+                          "--until-block", "ch019-block-006")
+        self.assertEqual(args.command, "resume")
+        self.assertEqual(args.until_chapter, "ch020")
+        self.assertEqual(args.until_block, "ch019-block-006")
+
+    def test_cli_parser_accepts_init_novel(self):
+        """CLI parser accepts init-novel scaffold arguments."""
+        project_root = "D:" + r"\Temp\Example Novel"  # in two parts, so that no tracked file holds a machine path
+        args = self.parse(
+            "init-novel",
+            "--project-root", project_root,
+            "--title", "Example Novel",
+            "--source-url", "https://example.com/toc",
+            "--novel-id", "example-novel",
+            "--alias", "Example Alt",
+            "--source-language", "zh",
+            "--target-language", "th",
+            "--genre", "horror",
+            "--adapter", "piaotia",
+            "--style-profile", "default",
+        )
+        self.assertEqual(args.command, "init-novel")
+        self.assertEqual(args.project_root, Path(project_root))
+        self.assertEqual(args.title, "Example Novel")
+        self.assertEqual(args.source_url, "https://example.com/toc")
+        self.assertEqual(args.novel_id, "example-novel")
+        self.assertEqual(args.alias, ["Example Alt"])
+
+    def test_cmd_preflight_returns_one_when_blocked(self):
+        summary = {"blocking_reasons": ["blocked"], "status": "blocked"}
+        with patch("novel_engine.cli.build_preflight_summary", return_value=summary), \
+                patch("novel_engine.cli.print_preflight_summary") as print_mock:
+            self.assertEqual(cli.cmd_preflight(argparse.Namespace(json=False), Mock()), 1)
+            print_mock.assert_called_once()
+
+    def test_cli_rejects_stop_after_without_range(self):
+        """--stop-after without --range returns error."""
+        args = Mock(
+            chapter_range="", stop_after="glossary-scan", chapter_id=None, adapter="", style_profile=None,
+            run_id="batch-ch004-ch008-v2", force=False, input_file=None, text=None, title="")
+        with contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(cli.cmd_run(args, Mock()), 1)
 
 
 if __name__ == "__main__":

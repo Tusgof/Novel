@@ -7,15 +7,23 @@ from __future__ import annotations
 
 import re
 import unittest
+from unittest.mock import Mock, patch
 
 from novel_engine.checks import apply_source_script_annotation_repairs
-from novel_engine.novel_rules import apply_tdu_repairs
+from novel_engine.novel_rules import _TDU_CHAPTER_REPAIR_RULES, _TDU_REPAIR_RULES, apply_tdu_repairs
+from novel_engine.providers.base import ProviderOutputError
 from novel_engine.stages.format import split_long_paragraphs
 from novel_engine.stages.helpers import format_glossary_subset
-from novel_engine.stages.refine import _clean_refined_output
-from novel_engine.stages.translate import parse_literal_pairs
-from novel_engine.text_utils import split_blocks
-from novel_engine.types import GlossaryEntry
+from novel_engine.stages.qa import run_qa_stage
+from novel_engine.stages.refine import _clean_refined_output, run_refine_stage
+from novel_engine.stages.translate import parse_literal_pairs, run_literal_translation_stage
+from novel_engine.text_utils import split_blocks, validate_text_script
+from novel_engine.types import (
+    GlossaryEntry, LiteralDraft, LiteralSentencePair, ProviderResponse, RefinedDraft, StyleProfile, TextBlock,
+)
+
+
+RESEARCH_CONTEXT = "Title: Deep Sea Embers\nSource URL: https://example.com/original"
 
 
 def _combined(source: str, language: str = "en", **limits: int) -> str:
@@ -103,6 +111,9 @@ class SplitBlocksTests(unittest.TestCase):
         blocks = split_blocks("ch020", "The story ends here.\n\nFootnotes:\n[1]", "en", non_zh_limit=500)
         self.assertTrue(blocks[0].source_text.endswith("Footnotes:\n[1]"))
 
+    def test_chinese_source_kaomoji_thai_digits_are_not_mojibake(self):
+        validate_text_script("胡土豆：٩(๑^o^๑)۶", "zh")  # raises when it takes the text for mojibake
+
 
 class RepairTests(unittest.TestCase):
     def test_lean_repair_removes_cjk_source_annotations_before_qa(self):
@@ -131,6 +142,148 @@ class RepairTests(unittest.TestCase):
         self.assertIn("\u0e09\u0e35\u0e40\u0e0b\u0e35\u0e48\u0e22\u0e2b\u0e23\u0e35\u0e48\u0e15\u0e32\u0e25\u0e07", repaired)
         self.assertIn("\u0e09\u0e35\u0e40\u0e0b\u0e35\u0e48\u0e22\u0e22\u0e37\u0e19\u0e2d\u0e22\u0e39\u0e48", repaired)
         self.assertTrue(repairs)
+
+    def test_tdu_repair_rules_are_scoped_and_idempotent(self):
+        """Observed TDU repairs apply only to TDU and record deterministic changes."""
+        source, target = _TDU_REPAIR_RULES[0]
+        repaired, repairs = apply_tdu_repairs(source, novel_id="ten-day-ultimatum")
+        self.assertEqual(repaired, target)
+        self.assertEqual(repairs, [{"source": source, "target": target, "count": "1"}])
+        self.assertEqual(apply_tdu_repairs(source, novel_id="deep-sea-embers"), (source, []))
+        self.assertEqual(apply_tdu_repairs(repaired, novel_id="ten-day-ultimatum"), (repaired, []))
+
+        time_source, time_target = _TDU_CHAPTER_REPAIR_RULES["ch012"][0]
+        repaired_time, time_repairs = apply_tdu_repairs(
+            time_source, novel_id="ten-day-ultimatum", chapter_id="ch012")
+        self.assertEqual(repaired_time, time_target)
+        self.assertEqual(time_repairs, [{"source": time_source, "target": time_target, "count": "1"}])
+        self.assertEqual(
+            apply_tdu_repairs(time_source, novel_id="ten-day-ultimatum", chapter_id="ch014"), (time_source, []))
+
+        cjk_source, cjk_target = _TDU_CHAPTER_REPAIR_RULES["ch013"][0]
+        repaired_cjk, _ = apply_tdu_repairs(cjk_source, novel_id="ten-day-ultimatum", chapter_id="ch013")
+        self.assertEqual(repaired_cjk, cjk_target)
+
+
+def sea_profile() -> StyleProfile:
+    return StyleProfile.from_mapping("deep_sea_embers", {
+        "name": "deep-sea-embers-thai",
+        "genre_label": "dark fantasy",
+        "tone": "eerie, mysterious, atmospheric",
+        "naming_notes": "Keep ship and place names stable.",
+        "narration_density": "moderate",
+        "glossary_categories": ["character", "ship"],
+        "qa_criteria": ["Preserve maritime dread", "Avoid cultivation diction"],
+    })
+
+
+class ProviderStageTests(unittest.TestCase):
+    """Run the literal and refinement stages, and QA for its timing, on written answers."""
+
+    def setUp(self):
+        self.config = Mock()
+        self.config.research_context_text.return_value = ""
+        self.config.style_profile_for_name.return_value = StyleProfile.from_mapping("default", {})
+        self.runner = Mock()
+        self.runner.spec.name = "gemini"
+
+    def answer(self, stdout: str, **fields) -> None:
+        self.runner.run_with_retry.return_value = ProviderResponse(
+            provider="gemini", command=("gemini",), stdout=stdout, returncode=0, **fields)
+
+    def run_literal(self, source: str, language: str, *, block_id: str = "ch001-block-001", glossary_subset=()):
+        """Return the literal draft and the values given to the prompt."""
+        block = TextBlock(
+            block_id=block_id, chapter_id=block_id.split("-")[0], source_text=source, source_language=language)
+        with patch("novel_engine.stages.translate.PromptStore.render", return_value="literal prompt") as render:
+            draft = run_literal_translation_stage(
+                config=self.config, block=block, glossary_subset=list(glossary_subset), provider_runner=self.runner)
+        return draft, render.call_args.kwargs
+
+    def run_refine(self, style_profile_key: str):
+        """Return the refined draft and the values given to the prompt."""
+        block = TextBlock(block_id="ch001-block-001", chapter_id="ch001", source_text="原文。")
+        literal = LiteralDraft(
+            block_id=block.block_id, chapter_id=block.chapter_id,
+            sentence_pairs=(LiteralSentencePair(source_sentence="原文。", literal_sentence="สวัสดีครับ"),))
+        with patch("novel_engine.stages.refine.PromptStore.render", return_value="refine prompt") as render:
+            draft = run_refine_stage(
+                config=self.config, block=block, literal_draft=literal, glossary_subset=[],
+                style_profile_key=style_profile_key, provider_runner=self.runner)
+        return draft, render.call_args.kwargs
+
+    def test_literal_translation_rejects_truncated_long_output(self):
+        """A long source cannot become a tiny Thai literal artifact and reach refinement."""
+        self.answer("ข้อความภาษาไทยที่ถูกตัดสั้น")
+        with self.assertRaises(ProviderOutputError) as caught:
+            self.run_literal("This is a complete source sentence with meaningful story content. " * 40, "en")
+        self.assertIn("truncated literal output", str(caught.exception))
+
+    def test_literal_translation_rejects_partial_output_above_old_threshold(self):
+        source = "A complete English source sentence with story content. " * 100
+        partial = "ฉบับแปลที่ขาดหาย " * 180
+        ratio = len(partial) / len(source)
+        self.assertTrue(0.35 < ratio < 0.65, ratio)
+        self.answer(partial)
+        with self.assertRaises(ProviderOutputError) as caught:
+            self.run_literal(source, "en", block_id="ch003-block-009")
+        self.assertIn("truncated literal output", str(caught.exception))
+
+    def test_literal_translation_stage_uses_research_context(self):
+        """Literal translation prompt wiring passes research context through to the template."""
+        self.config.research_context_text.return_value = RESEARCH_CONTEXT
+        self.answer("สวัสดี")
+        result, prompt_values = self.run_literal(
+            "原文。", "zh", glossary_subset=[GlossaryEntry(original_term="原文", thai_term="ต้นฉบับ", category="term")])
+        self.assertEqual(result.provider, "gemini")
+        self.assertEqual(prompt_values["research_context"], RESEARCH_CONTEXT)
+
+    def test_literal_translation_accepts_short_image_caption_filename(self):
+        """Short meme/image-caption lines ending in .jpg are valid source text, not mojibake."""
+        self.answer("กัปตันเรือผีถึงกับช็อก.jpg。")
+        result, _ = self.run_literal("幽灵船长大受震撼.jpg。", "zh", block_id="ch096-block-006")
+        self.assertTrue(result.sentence_pairs[0].literal_sentence.endswith(".jpg。"))
+        self.assertNotIn("幽灵", result.sentence_pairs[0].literal_sentence)
+
+    def test_refine_stage_uses_structured_style_instructions(self):
+        """Refinement prompt wiring passes structured style instructions through to the template."""
+        profile = self.config.style_profile_for_name.return_value = sea_profile()
+        self.answer("สวัสดีครับ")
+        result, prompt_values = self.run_refine("deep_sea_embers")
+        self.assertEqual(result.style_profile, "deep_sea_embers")
+        self.config.style_profile_for_name.assert_called_once_with("deep_sea_embers")
+        self.assertEqual(prompt_values["style_instructions"], profile.instruction_text())
+
+    def test_refine_stage_uses_research_context(self):
+        """Refinement prompt wiring passes research context through to the template."""
+        self.config.style_profile_for_name.return_value = sea_profile()
+        self.config.research_context_text.return_value = RESEARCH_CONTEXT
+        self.answer("สวัสดีครับ")
+        result, prompt_values = self.run_refine("deep_sea_embers")
+        self.assertEqual(result.style_profile, "deep_sea_embers")
+        self.assertEqual(prompt_values["research_context"], RESEARCH_CONTEXT)
+
+    def test_provider_stage_results_capture_timing_metadata(self):
+        times = {"started_at": "2026-09-16T00:00:00+00:00", "finished_at": "2026-09-16T00:00:10+00:00"}
+
+        self.answer("สวัสดี", duration_seconds=10.0, model="literal-model", **times)
+        literal, _ = self.run_literal("Hello.", "en")
+        self.assertEqual(literal.metadata["duration_seconds"], 10.0)
+        self.assertEqual(literal.metadata["model"], "literal-model")
+
+        self.answer("สวัสดี", duration_seconds=12.0, model="refine-model", **times)
+        refined, _ = self.run_refine("default")
+        self.assertEqual(refined.metadata["duration_seconds"], 12.0)
+        self.assertEqual(refined.metadata["model"], "refine-model")
+
+        self.answer("PASS", duration_seconds=8.0, model="qa-model", **times)
+        block = TextBlock(block_id="ch001-block-001", chapter_id="ch001", source_text="Hello.", source_language="en")
+        with patch("novel_engine.stages.qa.PromptStore.render", return_value="qa prompt"):
+            qa_report = run_qa_stage(
+                config=self.config, block=block, literal_draft=literal, glossary_subset=[], provider_runner=self.runner,
+                refined_draft=RefinedDraft(block_id=block.block_id, chapter_id=block.chapter_id, refined_text="สวัสดี"))
+        self.assertEqual(qa_report.metadata["duration_seconds"], 8.0)
+        self.assertEqual(qa_report.metadata["model"], "qa-model")
 
 
 if __name__ == "__main__":

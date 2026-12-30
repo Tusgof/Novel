@@ -124,6 +124,13 @@ class TitleToolTests(PinnedTestCase):
 
 
 class TitleToolPartTests(unittest.TestCase):
+    def test_title_validation_enforces_mandatory_glossary_terms(self):
+        required = [{"original_term": "失乡号", "thai_term": "เรือผู้ไร้บ้าน", "category": "vessel"}]
+        title_tool._validate_title("ch002", "บทที่ 2: กัปตันแห่งเรือผู้ไร้บ้าน", required_terms=required)
+        with self.assertRaises(ValueError) as caught:
+            title_tool._validate_title("ch002", "บทที่ 2: กัปตันเรือสูญถิ่น", required_terms=required)
+        self.assertIn("violates glossary", str(caught.exception))
+
     def test_title_glossary_requirements_prefer_longest_overlapping_source_term(self):
         entries = [
             GlossaryEntry(original_term="紀元", thai_term="ยุคสมัย", category="term", status="approved"),
