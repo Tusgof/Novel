@@ -4,7 +4,7 @@
 
 ## Runtime ปัจจุบัน: Lean
 
-คำสั่งทุกเรื่องเลือก `.system/config.yaml` ของเรื่องนั้นอย่างชัดเจน ใช้ runtime กลางที่ `Novel/novel_pipeline/` ไม่เรียก pipeline จากโฟลเดอร์ DSE
+คำสั่งทุกเรื่องเลือก `.system/config.yaml` ของเรื่องนั้นอย่างชัดเจน ใช้ runtime กลางที่ `Novel/novel_engine/` ไม่เรียก pipeline จากโฟลเดอร์ DSE
 
 ขั้นตอนกลาง: แทนคำที่อนุมัติแล้วในสำเนาต้นฉบับ -> แปล literal เป็น block -> รวมทั้งตอนและ refine ตาม voice ของเรื่อง -> QA เทียบต้นฉบับเดิม -> format แบบ local -> guardrails/Sentinel บน staging -> ส่งเข้า `05_Output`
 

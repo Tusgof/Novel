@@ -4,13 +4,7 @@
 
 **How the owner asks.** "ช่วยตรวจและซ่อม [เรื่อง] ตอน [เลข] ปัญหาคือ …" — see `NOVEL_OPERATOR_GUIDE.md` §2.
 
-**Drive it.**
-```
-python -m novel_pipeline.cli --config "<Novel>/.system/config.yaml" inspect-block --run-id <id> --block-id ch203-block-004
-python -m novel_pipeline.cli --config "<Novel>/.system/config.yaml" rerun-block --run-id <id> --block-id ch203-block-004 --from-stage refine
-python -m novel_pipeline.cli --config "<Novel>/.system/config.yaml" report glossary-audit --help
-```
-`inspect-block` never modifies artifacts; start there.
+**Drive it.** Run the same scope again with `lean-run --resume` (the original `--chapters` and `--run-id`) or `resume --run-id <id>`; both reuse the checkpoints whose inputs have not changed.
 
 **Verify.** Classify the cause first: one chapter only, a wrong glossary entry, prompt or routing, a guardrail gap, or stale MoonRead content. After the fix, rerun the quality gates on that chapter ([quality-gates.md](quality-gates.md)), search the same batch for the same pattern, and regenerate MoonRead if the chapter is published.
 

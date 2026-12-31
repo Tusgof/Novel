@@ -14,6 +14,8 @@ npm --prefix MoonRead ci --ignore-scripts --no-audit --no-fund
 python scripts/verify.py
 ```
 
+After pulling the change that replaced the old engine, run `pip install -e .` again so that the `novel-pipeline` command points at `novel_engine`.
+
 Verify checks tracked text, Python pipeline tests, reader snapshot and incident evidence, generation regressions and lint. Existing paths in historical reports/research are accepted only for the exact recorded set of names and LF-normalized contents.
 
 ## Run locally

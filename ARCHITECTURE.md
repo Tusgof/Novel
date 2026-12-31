@@ -18,7 +18,7 @@ This is the multi-novel system and owns behavior that must be safe for every nov
 
 | Area | Canonical location | Responsibility |
 | --- | --- | --- |
-| Shared runtime | `novel_pipeline/` | CLI, Lean stages, config loading, ledger/artifact helpers, provider execution |
+| Shared runtime | `novel_engine/` | CLI, Lean stages, config loading, checkpoint/artifact helpers, provider execution |
 | Shared helpers | `scripts/` | OpenRouter shim, deterministic guardrails, Sentinel, source/reader checks |
 | OpenCode execution | `scripts/opencode_provider_shim.py`, `.opencode/agents/novel-worker.md` | Go text-stage transport and the bounded Worker profile; credentials remain outside the repository |
 | Registry and shared policy | `00_Config/` | novel registry, cross-novel quality thresholds, reader policy |
@@ -31,11 +31,9 @@ Project-layer code may read a selected novel context, but it must not contain de
 
 ### Runtime boundary
 
-- The root `novel_pipeline/` package is the only canonical runtime package.
+- The root `novel_engine/` package is the only canonical runtime package.
 - Runtime selection belongs to each registered novel config, not a count in this document.
-- `Deep Sea Embers/novel_pipeline/__init__.py` is only a compatibility shim; it redirects submodule resolution to the root package. It is not a second engine.
-- The 36 old DSE-local runtime modules were removed; their migrated root counterparts retain historical recovery support. Git preserves the old source history.
-- `novel_pipeline/pipeline.py` remains as a compatibility/recovery module for historical tests and artifacts. Lean production dispatch does not call its legacy end-to-end runner, and the CLI rejects legacy stage commands for Lean configs.
+- The 36 old DSE-local runtime modules and their migrated root counterparts were removed. Git preserves the old source history.
 - Provider-free runtime verification does not authorize a provider-backed batch.
 
 ### Novel layer: `<Novel>/` (Layer 1 and Layer 2)

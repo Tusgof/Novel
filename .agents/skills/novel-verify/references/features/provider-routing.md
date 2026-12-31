@@ -8,11 +8,10 @@ execution Worker; `HERDR_WORKER_PROTOCOL.md` keeps its authority bounded.
 **Drive it.** From the repository root:
 ```
 opencode --version
-python -m unittest test_opencode_provider test_workspace_routing test_xszj_adapter -v
-python -m novel_pipeline.cli --config "<Novel>/.system/config.yaml" preflight
+python -m unittest tests.test_opencode_shim tests.test_engine_config tests.test_engine_setup tests.test_engine_providers tests.test_engine_run tests.test_engine_stages tests.test_engine_adapters -v
+novel-pipeline --config "<Novel>/.system/config.yaml" preflight
 ```
-Run `python -m unittest test_validate_herdr_envelope -v` from `scripts/` and
-`python test_translation.py` from `Deep Sea Embers/`.
+Run `python -m unittest test_validate_herdr_envelope -v` from `scripts/`.
 
 **Verify.** All six configs select only the approved Go routes and variants;
 the helper resolves to the root shared script; missing OpenCode blocks preflight;

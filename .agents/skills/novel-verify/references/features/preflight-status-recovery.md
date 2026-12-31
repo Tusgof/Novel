@@ -1,20 +1,18 @@
 # Preflight, status, and recovery
 
-**What.** Read-only readiness checks, run status, resuming interrupted runs, and verification reports.
+**What.** Read-only readiness checks, run status, and resuming interrupted runs.
 
 **Drive it.**
 ```
-python -m novel_pipeline.cli --config "<Novel>/.system/config.yaml" preflight
-python -m novel_pipeline.cli --config "<Novel>/.system/config.yaml" status --run-id <id>
-python -m novel_pipeline.cli --config "<Novel>/.system/config.yaml" resume --run-id <id> --manual-action-mode stop
-python -m novel_pipeline.cli --config "<Novel>/.system/config.yaml" report recovery-drill
-python -m novel_pipeline.cli --config "<Novel>/.system/config.yaml" report provider-usage --help
+novel-pipeline --config "<Novel>/.system/config.yaml" preflight
+novel-pipeline --config "<Novel>/.system/config.yaml" status --run-id <id>
+novel-pipeline --config "<Novel>/.system/config.yaml" resume --run-id <id> --manual-action-mode stop
 ```
 
-**Verify.** `preflight` lists every provider as `ready` and shows no **Blocking** item; `report recovery-drill` is `accepted`.
+**Verify.** `preflight` lists every provider as `ready` and shows no **Blocking** item.
 
 **Gotchas.**
-- Provider configs name commands, not machine paths; on Windows the loader resolves npm `.cmd` shims through PATH. If a provider shows as missing, fix PATH rather than writing an absolute path into a config.
+- Provider configs name commands, not machine paths. If a provider shows as missing, fix PATH rather than writing an absolute path into a config.
 - Preserve unrelated edits. Isolate large changes; never reset, stash or hide someone else's work.
 - Use the novel's `00_Templates/Recovery-Drill-Checklist.md` where present. Inspect Git history first; only restore with owner approval. Never restore runtime data from Git.
-- Tests: `python -m unittest test_workspace_routing test_xszj_adapter` at the root and `python test_translation.py` inside `Deep Sea Embers` (set `PYTHONUTF8=1` on Windows consoles).
+- Tests: `python -m unittest tests.test_engine_config tests.test_engine_setup tests.test_engine_run tests.test_engine_stages tests.test_engine_adapters` at the root.

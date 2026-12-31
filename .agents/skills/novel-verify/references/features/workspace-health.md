@@ -6,7 +6,7 @@ python scripts/workspace_health.py check
 python scripts/workspace_health.py status
 python scripts/workspace_health.py reports --query dse-ch140-ch160
 python scripts/workspace_health.py quality
-python -m unittest test_workspace_health test_semantic_detection -v
+python -m unittest tests.test_workspace_health tests.test_sentinel -v
 ```
 
 `--root <checkout>` observes a different checkout without changing it. Missing
