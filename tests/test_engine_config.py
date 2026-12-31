@@ -111,7 +111,7 @@ class ConfigTests(unittest.TestCase):
             self.assertEqual(provider.prompt_transport, "stdin")
             self.assertEqual(provider.working_dir, config.workspace.root)
 
-    def test_every_registered_novel_loads(self):
+    def test_every_registered_novel_loads_and_its_helpers_exist(self):
         registry = json.loads((ROOT / "00_Config/novel_registry.json").read_text(encoding="utf-8"))
         folders = [novel["folder"] for novel in registry["novels"]]
         self.assertLessEqual({relative.split("/")[0] for relative in CONFIGS}, set(folders))
@@ -120,6 +120,11 @@ class ConfigTests(unittest.TestCase):
                 config = load_app_config(ROOT / novel["folder"] / ".system/config.yaml")
                 self.assertEqual((config.novel_id, config.workspace.root), (novel["slug"], ROOT / novel["folder"]))
                 self.assertTrue(config.to_dict()["providers"])
+                helpers = [token for provider in config.providers.values()
+                           for token in provider.executable if token.lower().endswith(".py")]
+                self.assertTrue(helpers)
+                for helper in helpers:
+                    self.assertTrue(Path(helper).is_file(), helper)
 
     def test_novel_under_novels_folder_resolves_shared_helper(self):
         novel = ROOT / "One Hit Kill Swordmaster"

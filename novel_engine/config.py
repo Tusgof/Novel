@@ -359,13 +359,9 @@ def _validate_config(
                 )
 
 
-load_workspace_config = load_app_config
-
-
 __all__ = [
     "ConfigError",
     "load_app_config",
-    "load_workspace_config",
     "load_yaml_mapping",
     "resolve_provider_command",
 ]

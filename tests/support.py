@@ -69,7 +69,13 @@ def tree_digest(root: Path) -> dict[str, str]:
 
 
 def pinned(test_id: str) -> dict:
-    """Return what the old engine gave for each case of one test, named ``<test file>::<test name>``."""
+    """Return what the old engine gave for each case of one test, named ``<test file>::<test name>``.
+
+    The values were captured from the old engine ``novel_pipeline`` by a script that lived in this repository
+    from commit ``b30a48e`` (final form ``06f3950``) until it was deleted with the old engine, and could last run
+    at ``48ec928``. Eight title-file error values were edited by hand in ``9852e6a`` to name the
+    ``translate-titles`` command.
+    """
     return json.loads(PINNED_VALUES.read_text(encoding="utf-8"))[test_id]
 
 

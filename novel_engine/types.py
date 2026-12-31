@@ -1046,9 +1046,6 @@ class AppConfig(JsonSerializable):
         return summary
 
 
-AppPaths = WorkspacePaths
-
-
 __all__ = [
     "AppConfig",
     "BatchDefaults",
@@ -1071,7 +1068,6 @@ __all__ = [
     "StageRouting",
     "StyleProfile",
     "TextBlock",
-    "AppPaths",
     "WorkspacePaths",
     "as_string_tuple",
     "as_string_or_empty",
