@@ -11,9 +11,9 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 MACHINE = re.compile(rb'(?<![A-Za-z])[A-Z]:[/\\]|/Users/[A-Za-z]|/home/[A-Za-z]')
-# Exact names and LF-normalized bytes of the 376 historical reports/research
+# Exact names and LF-normalized bytes of the 128 historical reports/research
 # containing machine paths at archive/pre-lean. No new or edited file qualifies.
-HISTORY = 'a4676d322a834e58db540b9b47eba9c2cd16b7069571cb162b7615cb9415e039'
+HISTORY = '617af3f5175426cce8fd61562170b0f887e40b97cff12f02adae6ba98502a1ee'
 
 
 def protected(path: Path) -> bool:
@@ -66,7 +66,7 @@ def main() -> int:
     if args.reader:
         tasks.extend(['build', 'test:reader'])
     for task in tasks:
-        subprocess.run(['npm.cmd' if os.name == 'nt' else 'npm', 'run', task], cwd=ROOT / 'MoonRead', check=True)
+        subprocess.run(['npm', 'run', task], cwd=ROOT / 'MoonRead', check=True)
     print('PASS: verify')
     return 0
 

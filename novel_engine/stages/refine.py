@@ -17,11 +17,10 @@ def run_refine_stage(
     provider_runner: ProviderRunner,
     model: str = "",
     retry_feedback: str = "",
-    prompt_store: PromptStore | None = None,
+    prompt_store: PromptStore,
     style_instructions: str | None = None,
     output_title: str = "",
 ) -> RefinedDraft:
-    prompt_store = prompt_store or PromptStore(config.workspace.prompts)
     style_profile = config.style_profile_for_name(style_profile_key)
 
     formatted_glossary = format_glossary_subset(glossary_subset)

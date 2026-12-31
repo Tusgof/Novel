@@ -8,11 +8,11 @@ This does not authorize publication, including pushes that trigger deployment.
 
 ## Find the right inputs
 
-- `novel_pipeline/` is the shared Python engine. Use `novel-pipeline --config "<Novel>/.system/config.yaml" preflight` before a run. Never infer a novel from the current directory or a helper.
+- `novel_engine/` is the shared Python engine. Use `novel-pipeline --config "<Novel>/.system/config.yaml" preflight` before a run. Never infer a novel from the current directory or a helper.
 - Each novel owns its `.system/` config, provider routes and voice, profiles, glossary, raw source, run artifacts, output and evidence. Never borrow a sibling's terms or fallback route.
 - `00_Config/novel_registry.json` defines intended reader ranges; `MoonRead/content/generated/` is the checked-in build input. Neither proves live publication.
 - Run `python scripts/workspace_health.py status` for targets, local files and snapshot; `quality` for reader incidents; `reports --query <scope>` for evidence. Missing local files mean unknown, not zero. Check actual status for unregistered or private deliveries too.
-- See `ARCHITECTURE.md` for boundaries and known source/audit limits, `NOVEL_OPERATOR_GUIDE.md` for operator steps, and `.agents/skills/novel-verify/references/features/README.md` for scoped commands.
+- See `docs/architecture.md` for boundaries and known source/audit limits, `docs/operator-guide.md` for operator steps, and `.agents/skills/novel-verify/references/features/README.md` for scoped commands.
 
 ## Authority and safety
 

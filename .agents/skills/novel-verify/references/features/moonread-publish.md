@@ -2,14 +2,14 @@
 
 **What.** MoonRead is the Next.js reader in `MoonRead/`. `generate:chapters` imports verified chapters from each registered novel's output folder (per `00_Config/novel_registry.json`) into `MoonRead/content/generated/`; pushing that content to GitHub lets Vercel deploy it.
 
-**How the owner asks.** "ช่วยอัป [เรื่อง] ตอน [ช่วง] ขึ้น MoonRead" — see `NOVEL_OPERATOR_GUIDE.md` §4.
+**How the owner asks.** "ช่วยอัป [เรื่อง] ตอน [ช่วง] ขึ้น MoonRead" — see `docs/operator-guide.md`, section "เผยแพร่ MoonRead".
 
 **Drive it** (from `MoonRead/`):
-```
+```bash
 npm install
 SENTINEL_NOVEL=<novel-id> SENTINEL_CHAPTERS=ch211-ch215 npm run publish:verify
 ```
-`publish:verify` runs `generate:chapters`, the Sentinel gate (`MoonRead/scripts/run-sentinel-gate.mjs`), lint, build, and the reader smoke test (`MoonRead/scripts/smoke-reader.mjs`). On Windows PowerShell set the two variables with `$env:` before `npm.cmd run publish:verify`.
+`publish:verify` runs `generate:chapters`, the Sentinel gate (`MoonRead/scripts/run-sentinel-gate.mjs`), lint, build, and the reader smoke test (`MoonRead/scripts/smoke-reader.mjs`).
 `SENTINEL_NOVEL` also scopes generation: only the selected enabled slug(s) are
 rebuilt. Other books retain their existing manifest/chapter bytes, are labeled
   as retained/not revalidated in the import report, and must already match their
@@ -32,7 +32,7 @@ rebuilt. Other books retain their existing manifest/chapter bytes, are labeled
   precedence, scoped preservation, bad selected content and invalid scope/range.
 - For persisted-state bugs, build first, then run `npm run test:reader`: it seeds
   saved progress/settings and checks hydration, restoration, TOC numbers and dialog
-  keyboard/focus behaviour. Use `python scripts/verify.py --reader` from the root
+  keyboard/focus behaviour. Use `python3 scripts/verify.py --reader` from the root
   with Chromium installed. The default CI does not run this browser suite.
 - Published chapters in two books use `/gacha/61` and `/investing/61` style URLs.
   Existing `/books/<slug>/read/ch061` links permanently redirect, retaining reading

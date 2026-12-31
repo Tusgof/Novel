@@ -125,6 +125,7 @@ class ConfigTests(unittest.TestCase):
                 self.assertTrue(helpers)
                 for helper in helpers:
                     self.assertTrue(Path(helper).is_file(), helper)
+                    self.assertEqual(Path(helper).parent, ROOT / "scripts", helper)
 
     def test_novel_under_novels_folder_resolves_shared_helper(self):
         novel = ROOT / "One Hit Kill Swordmaster"
@@ -320,10 +321,8 @@ providers:
         self.assertEqual(execution.limit_for_stage("formatting"), 1)
         self.assertEqual(execution.artifact_cache_mode, "report_only")
         self.assertEqual(execution.artifact_cache_stages, ("title_translation", "term_suggestion", "translating"))
-        self.assertIs(execution.cache_skips_runtime(), False)
         self.assertEqual(execution.pre_qa_guardrail_mode, "report_only")
         self.assertEqual(execution.pre_qa_dense_paragraph_warning_chars, 900)
-        self.assertIs(execution.pre_qa_blocks_runtime(), False)
         self.assertEqual(execution.sentinel_mode, "blocking")
         self.assertEqual(execution.sentinel_fail_on, "major")
         self.assertIs(execution.sentinel_blocks_runtime(), True)

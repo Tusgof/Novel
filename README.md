@@ -28,4 +28,4 @@ npm --prefix MoonRead run dev -- --hostname 127.0.0.1
 
 Open http://127.0.0.1:3000. For the slower production build and local browser tests, install Chromium once with `(cd MoonRead && npx playwright install chromium)`, then run `python scripts/verify.py --reader`.
 
-See [working rules](AGENTS.md) and the [operator guide](NOVEL_OPERATOR_GUIDE.md) before running translations or publishing. Local source, run logs and final outputs are not part of a clean checkout; do not regenerate the snapshot from missing inputs.
+See [working rules](AGENTS.md) and the [operator guide](docs/operator-guide.md) before running translations or publishing. Local source, run logs and final outputs are not part of a clean checkout; do not regenerate the snapshot from missing inputs.

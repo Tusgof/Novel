@@ -242,6 +242,21 @@ class CliTests(PinnedTestCase):
             self.assertEqual(tool.call_args.kwargs["chapter_ids"], ["ch001", "ch002", "ch003"])
             self.assertEqual(tool.call_args.kwargs["run_id"], run_id)
 
+    def test_translate_titles_reports_a_bad_range_without_a_traceback(self):
+        with patch("novel_engine.cli.translate_chapter_titles", autospec=True) as translate:
+            code, _, err = call_cli(["--config", CONFIG, "translate-titles", "--range", "chX"])
+        self.assertEqual(code, 1)
+        self.assertTrue(err.startswith("[ERROR] Title translation failed: "), err)
+        self.assertNotIn("Traceback", err)
+        translate.assert_not_called()
+
+    def test_translate_titles_reports_a_missing_source_without_a_traceback(self):
+        missing = FileNotFoundError("Source chapter not found: ch001")
+        with patch("novel_engine.cli.translate_chapter_titles", autospec=True, side_effect=missing):
+            code, _, err = call_cli(["--config", CONFIG, "translate-titles", "--range", "ch001"])
+        self.assertEqual(code, 1)
+        self.assertEqual(err, "[ERROR] Title translation failed: Source chapter not found: ch001\n")
+
     def test_translate_titles_requires_a_range(self):
         self.assertEqual(call_cli(["--config", CONFIG, "translate-titles"])[0], 2)
 

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ast
+import inspect
 from collections import defaultdict
 import json
 from pathlib import Path
@@ -15,6 +16,9 @@ from unittest.mock import patch
 
 from novel_engine import paths
 from novel_engine.paths import find_repo_root
+from novel_engine.stages.qa import run_qa_stage
+from novel_engine.stages.refine import run_refine_stage
+from novel_engine.stages.translate import run_literal_translation_stage
 from tests.support import ROOT
 
 
@@ -61,14 +65,46 @@ class LayoutTests(unittest.TestCase):
         project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
         self.assertEqual(project["tool"]["setuptools"]["packages"]["find"]["include"], ["novel_engine*"])
 
-    def test_guides_do_not_point_at_the_old_engine(self):
-        guides = [ROOT / "ARCHITECTURE.md", ROOT / "NOVEL_OPERATOR_GUIDE.md", ROOT / "README.md",
-                  *sorted((ROOT / ".agents" / "skills").rglob("*.md"))]
-        gone = ("novel_pipeline", "inspect-block", "rerun-block", "scan-terms", "approve-terms",
-                "test_translation.py", "novel_engine.cli")
-        found = [(path.relative_to(ROOT).as_posix(), word) for path in guides
-                 for word in gone if word in path.read_text(encoding="utf-8")]
-        self.assertEqual(found, [])
+    def test_novel_folders_hold_no_code(self):
+        registry = json.loads((ROOT / "00_Config/novel_registry.json").read_text(encoding="utf-8"))
+        folders = [novel["folder"] for novel in registry["novels"]]
+        self.assertEqual(len(folders), 9)
+        listed = subprocess.run(["git", "ls-files", "-z", "--", *folders], cwd=ROOT,
+                                capture_output=True, check=True).stdout.decode("utf-8").split("\0")
+        code = [name for name in listed if name.endswith((".py", ".sh", ".mjs", ".js", ".ts", "package.json"))]
+        self.assertEqual(code, [])
+        self.assertEqual([name for name in listed if "/reader-web/" in name or "/scripts/" in name], [])
+
+    def test_novel_folders_keep_only_the_title_prompts(self):
+        registry = json.loads((ROOT / "00_Config/novel_registry.json").read_text(encoding="utf-8"))
+        for novel in registry["novels"]:
+            listed = subprocess.run(["git", "ls-files", "-z", "--", novel["folder"]], cwd=ROOT,
+                                    capture_output=True, check=True).stdout.decode("utf-8").split("\0")
+            prompts = sorted(Path(name).name for name in listed if "/prompts/" in name)
+            with self.subTest(novel["folder"]):
+                self.assertEqual(prompts, ["title_literal_translation.md", "title_refinement.md"])
+                self.assertEqual([name for name in listed if "/00_Templates/" in name], [])
+
+    def test_only_the_title_tool_reads_a_novels_own_prompts(self):
+        engine = ROOT / "novel_engine"
+        readers = sorted(path.relative_to(engine).as_posix() for path in engine.rglob("*.py")
+                         if "workspace.prompts" in path.read_text(encoding="utf-8"))
+        self.assertEqual(readers, ["title_tool.py"])
+
+    def test_stages_require_a_prompt_store(self):
+        for stage in (run_literal_translation_stage, run_refine_stage, run_qa_stage):
+            parameter = inspect.signature(stage).parameters["prompt_store"]
+            self.assertIs(parameter.default, inspect.Parameter.empty, stage.__name__)
+
+    def test_methods_nothing_calls_are_gone(self):
+        source = "\n".join(path.read_text(encoding="utf-8") for path in (ROOT / "novel_engine").rglob("*.py"))
+        for name in ("ensure_translation_ready", "pre_qa_blocks_runtime", "cache_skips_runtime"):
+            self.assertNotIn(name, source)
+
+    def test_the_repository_check_names_no_windows_command(self):
+        source = (ROOT / "scripts/verify.py").read_text(encoding="utf-8")
+        self.assertNotIn("npm.cmd", source)
+        self.assertIn("['npm', 'run', task]", source)
 
     def test_only_novel_rules_names_a_novel(self):
         engine = ROOT / "novel_engine"

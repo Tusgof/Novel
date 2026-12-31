@@ -20,7 +20,7 @@ Open [`references/features/README.md`](references/features/README.md). It lists 
 
 ## Stop and report instead of continuing
 
-Stop the run on manual prompts, exhausted routes, missing source scope or scope drift. Quarantine chapter-local failures (including QA hard-fail or Sentinel blocker/major), preserve evidence and continue healthy chapters only within scope. Never force-accept QA or Sentinel results (see `NOVEL_OPERATOR_GUIDE.md`).
+The engine stops the whole run when a provider fails after its last route, a Thai title file is missing, a chapter's source is missing, or the term harvest fails; stop yourself on scope drift or anything that needs the owner's decision. The engine quarantines one chapter and continues when QA, a format check or Sentinel (blocker or major) fails it; preserve the evidence and continue healthy chapters only within scope. Never force-accept QA or Sentinel results (see `docs/operator-guide.md`).
 
 ## Maintaining this skill
 

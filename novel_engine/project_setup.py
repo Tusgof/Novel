@@ -15,7 +15,7 @@ from novel_engine.types import AppConfig, NovelProfile, ResearchProfile, utc_now
 # or claim source it does not have.
 SOURCE_STATES: tuple[str, ...] = ("pending", "fetched", "validated")
 
-# Every new novel starts from this one set of prompts and note templates.
+# Every new novel starts with the two title prompts, the only prompts read from a novel's own folder.
 TEMPLATES_DIR = Path(__file__).resolve().parent / "templates"
 
 
@@ -225,7 +225,7 @@ def initialize_novel_project(
     if not source_url.strip():
         raise ValueError("source_url cannot be empty.")
 
-    template_folders = [TEMPLATES_DIR / name for name in ("prompts", "00_Templates")]
+    template_folders = [TEMPLATES_DIR / "prompts"]
     for folder in template_folders:  # checked before anything is written
         if not folder.is_dir():
             raise FileNotFoundError(f"Engine template folder is missing: {folder}")

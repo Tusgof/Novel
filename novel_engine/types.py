@@ -209,14 +209,8 @@ class ExecutionPolicy(JsonSerializable):
             return 1
         return max(1, int(self.stage_concurrency.get(stage, 1)))
 
-    def pre_qa_blocks_runtime(self) -> bool:
-        return self.pre_qa_guardrail_mode == "blocking"
-
     def sentinel_blocks_runtime(self) -> bool:
         return self.sentinel_mode == "blocking"
-
-    def cache_skips_runtime(self) -> bool:
-        return self.artifact_cache_mode == "enabled"
 
 
 @dataclass(slots=True)
@@ -1030,19 +1024,6 @@ class AppConfig(JsonSerializable):
                 summary["readiness"] = "blocked"
         summary["path"] = str(profile_path)
         summary["present"] = True
-        return summary
-
-    def ensure_translation_ready(self, *, bounded: bool) -> dict[str, Any]:
-        summary = self.research_readiness_summary()
-        is_ready = summary["bounded_translation_ready"] if bounded else summary["translation_ready"]
-        if not is_ready:
-            mode = "bounded translation" if bounded else "normal production"
-            raise ValueError(
-                f"Research profile is not ready for {mode}. "
-                f"status={summary['status']}; "
-                f"missing={', '.join(summary['missing_fields']) or 'none'}; "
-                f"blocking={'; '.join(summary['blocking_reasons']) or 'none'}"
-            )
         return summary
 
 

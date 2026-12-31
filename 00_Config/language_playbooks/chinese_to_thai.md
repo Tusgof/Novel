@@ -5,7 +5,7 @@ Scope: Chinese web-novel source translated to Thai
 
 ## Setup Gate
 
-- Read source as UTF-8 and reject replacement-character/mojibake output before glossary scan.
+- Read source as UTF-8 and reject replacement-character/mojibake output before translation.
 - Confirm chapter IDs, source titles, and body text come from the same raw chapter.
 - Sample from the verified raw pool, not from already translated output.
 - Keep novel-specific names, titles, pronouns, and source-site quirks in the novel vault.
@@ -13,7 +13,7 @@ Scope: Chinese web-novel source translated to Thai
 ## Titles And Names
 
 - Translate every named Chinese chapter title through the title literal/refinement routes.
-- Store a validated `04_Work/<chapter>/title.json` sidecar before final assembly.
+- Run `translate-titles --range <chapters>` to store each `04_Work/<chapter>/title.json` before the Lean run; a missing title file stops the whole run.
 - Preserve Arabic chapter numbers in Thai reader output; do not copy Chinese chapter markers into the body.
 - Treat short Chinese strings as ambiguous: distinguish a person, place, organization, rank, technique, artifact, and ordinary noun before approval.
 - Do not invent a surname, honorific, or lore meaning when the source does not provide one.
@@ -43,7 +43,7 @@ Example:
 - False positive: a short substring is matched inside a longer word or phrase; use longest-match and boundary-aware matching.
 - Leakage: Chinese text, pinyin, English provider commentary, or glossary notes appears in final Thai body text.
 - Drift: one approved term receives multiple Thai variants across chapters; compare final output against approved notes.
-- Truncation: a refined paragraph ends abruptly or loses a poem, thought, sound effect, or author note; rerun from the earliest broken stage.
+- Truncation: a refined paragraph ends abruptly or loses a poem, thought, sound effect, or author note; find the cause in the run's checkpoints, then re-run the chapter.
 
 ## Required Checks
 
