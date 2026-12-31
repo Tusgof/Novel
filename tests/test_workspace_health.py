@@ -145,6 +145,15 @@ class WorkspaceHealthTests(unittest.TestCase):
         (directory / "manifest.json").write_text('{"chapters": [{"id":"ch001","status":"available"}]}', encoding="utf-8")
         self.assertIn("reader file missing", " ".join(health.reader_state(self.root, novel)["errors"]))
 
+    def test_report_index_finds_reports_kept_only_in_the_local_archive(self):
+        directory = self.root / "07_Reports/archive/sentinel-raw"
+        directory.mkdir(parents=True)
+        for ext in ("md", "json"):
+            (directory / f"sentinel_quality_archived_20261001_000000.{ext}").write_text("evidence", encoding="utf-8")
+        result = health.report_index(self.root, "quality_archived")
+        self.assertEqual(result["matching_files"], 2)
+        self.assertEqual(result["scope_count"], 1)
+
     def test_report_index_folds_reruns_without_deleting_or_overwriting(self):
         directory = self.root / "07_Reports/generated/2026-11"
         directory.mkdir(parents=True)

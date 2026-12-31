@@ -11,9 +11,9 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 MACHINE = re.compile(rb'(?<![A-Za-z])[A-Z]:[/\\]|/Users/[A-Za-z]|/home/[A-Za-z]')
-# Exact names and LF-normalized bytes of the 376 historical reports/research
+# Exact names and LF-normalized bytes of the 126 historical reports/research
 # containing machine paths at archive/pre-lean. No new or edited file qualifies.
-HISTORY = 'a4676d322a834e58db540b9b47eba9c2cd16b7069571cb162b7615cb9415e039'
+HISTORY = '0d3784229c67a61bf1e37c897dc50ecc444eea4963abb7c9afce09ec51944842'
 
 
 def protected(path: Path) -> bool:
