@@ -48,10 +48,10 @@ Never patch a final Markdown file to hide an omission, truncation, semantic drif
 
 The engine re-runs whole chapters; it has no command that re-runs one block or one stage. Choose one:
 
-- `lean-run --chapters <chapter> --run-id <same id> --resume` reuses every checkpoint whose inputs are unchanged and judges a failed QA again. The inputs are the source, the whole glossary, the voice file and the prompts, so a glossary or voice edit makes the chapter translate again from the literal stage.
-- `lean-run --chapters <chapter> --run-id <new id>` translates the chapter from the start. It does not look for an earlier result: if the gates pass, the file in `05_Output/` is replaced, hand edits included.
+- `lean-run --chapters <chapter> --run-id <same id> --resume` reuses every checkpoint whose inputs are unchanged and judges a failed QA again. The inputs are the source, the whole glossary, the voice file, the prompts, and the novel's `config.yaml`, `providers.yaml`, `style_profiles.yaml` and `RESEARCH_PROFILE.yaml`, so an edit to any of them makes the chapter translate again from the literal stage.
+- `lean-run --chapters <chapter> --run-id <new id>` translates the chapter from the start. It does not look for an earlier result.
 
-Keep the original run folder. Do not re-run a whole batch when one chapter is affected.
+Both forms promote every passing chapter in scope again and replace its file in `05_Output/`, hand edits included; the `resume` command covers the run's whole original scope, so prefer `lean-run --chapters <chapter>`. Keep the original run folder. Do not re-run a whole batch when one chapter is affected.
 
 Each retry must change the diagnosis or an input. Do not repeat an identical failed attempt. Use at most two targeted repair cycles per chapter unless the HERDR order explicitly grants a larger repair budget.
 

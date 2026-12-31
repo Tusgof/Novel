@@ -20,6 +20,11 @@ from tests.support import ROOT
 RAW_REPORT = re.compile(r"^sentinel_quality_.*_\d{8}_\d{6}(_\d+)?\.(md|json)$")
 CITATION = re.compile(r"sentinel_quality_[A-Za-z0-9_.\-*]+")
 NOT_CITING = ("docs/superpowers/", "MoonRead/content/")
+# A checkpoint in Infinite Regressor Stories cites these as a range ("ch016 ... through the ch020 report"),
+# which no pattern can read, so they are kept by name.
+CITED_AS_A_RANGE = tuple(
+    f"sentinel_quality_lean-IRS-LEAN-CONTINUE-20261004-v1-ch016-020-ch{chapter:03d}_20261003_{time}"
+    for chapter, time in ((17, "183723"), (18, "183723"), (19, "183723"), (20, "183724")))
 
 
 def tracked_files(root: Path) -> list[str]:
@@ -37,11 +42,16 @@ def tracked_raw_reports(root: Path) -> list[str]:
             if name.startswith("07_Reports/") and name.count("/") == 1 and is_raw_report(name)]
 
 
-def cited_stems(root: Path) -> set[str]:
-    """Return the names, without extension, of the top-level raw reports that a tracked file cites."""
-    citations: set[str] = set()
+def cited_stems(root: Path, candidates: list[str] | None = None) -> set[str]:
+    """Return the names, without extension, of the top-level raw reports that a tracked file cites.
+
+    A raw report in a novel's own folder counts as a citing file; a top-level one does not,
+    or the reports would keep each other. `candidates` replaces the tracked list, for a what-if.
+    """
+    top_level = set(tracked_raw_reports(root))
+    citations: set[str] = set(CITED_AS_A_RANGE)
     for name in tracked_files(root):
-        if is_raw_report(name) or name.startswith(NOT_CITING):
+        if name in top_level or name.startswith(NOT_CITING):
             continue
         try:
             citations.update(CITATION.findall((root / name).read_text(encoding="utf-8")))
@@ -50,7 +60,7 @@ def cited_stems(root: Path) -> set[str]:
     exact = {citation for citation in citations if "*" not in citation}
     patterns = {citation for citation in citations if "*" in citation}
     cited = set()
-    for name in tracked_raw_reports(root):
+    for name in (sorted(top_level) if candidates is None else candidates):
         file_name, stem = Path(name).name, Path(name).stem
         if (any(citation == stem or citation.startswith(stem + ".") for citation in exact)
                 or any(fnmatch.fnmatchcase(file_name, pattern) or fnmatch.fnmatchcase(file_name, pattern + "*")
@@ -65,7 +75,12 @@ class RawReportTests(unittest.TestCase):
         cited = cited_stems(ROOT)
         uncited = sorted(name for name in raw if Path(name).stem not in cited)
         self.assertEqual(uncited, [])
-        self.assertEqual(len(raw), 158)
+        self.assertEqual(len(raw), 168)
+
+    def test_a_report_nothing_cites_is_not_counted_as_cited(self):
+        # Built from parts: written whole, this file would itself cite the name.
+        invented = "07_Reports/" + "_".join(("sentinel", "quality", "invented-scope", "20000101", "000000.md"))
+        self.assertEqual(cited_stems(ROOT, [invented]), set())
 
     def test_kept_reports_come_in_pairs(self):
         stems = Counter(Path(name).stem for name in tracked_raw_reports(ROOT))

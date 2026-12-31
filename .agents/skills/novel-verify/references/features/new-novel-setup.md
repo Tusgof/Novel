@@ -55,4 +55,4 @@ Add one only when no existing adapter in `novel_engine/adapters/` handles the si
 
 **Gotchas.**
 - A new novel does not inherit another novel's voice or glossary.
-- Register the novel in `00_Config/novel_registry.json` only when it is ready to appear in MoonRead.
+- Register the novel in `00_Config/novel_registry.json` with `reader.enabled: false` before the pilot: Sentinel does not know an unregistered novel, and the run then dies after its provider calls with no run report. Enable the reader only when the novel is ready to appear in MoonRead.

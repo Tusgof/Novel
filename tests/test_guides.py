@@ -65,6 +65,21 @@ class GuideTests(unittest.TestCase):
         text = text_of(ROOT / "RESEARCH_LOG_FORMAT.md")
         self.assertEqual([word for word in WINDOWS if word in text], [])
 
+    def test_guides_state_the_run_rules_the_engine_follows(self):
+        operator = text_of(ROOT / "docs/operator-guide.md")
+        architecture = text_of(ROOT / "docs/architecture.md")
+        repair = text_of(ROOT / ".agents/skills/novel-translation-repair/SKILL.md")
+        setup = text_of(ROOT / ".agents/skills/novel-verify/references/features/new-novel-setup.md")
+        for guide in (operator, architecture, repair):
+            # Every file whose change makes --resume translate again.
+            for name in ("providers.yaml", "config.yaml", "style_profiles.yaml", "RESEARCH_PROFILE.yaml"):
+                self.assertIn(name, guide)
+        for guide in (operator, architecture):
+            self.assertIn("[...]", guide)  # the only refinement answer that quarantines a chapter
+        self.assertLess(architecture.index("-> stage the candidate"), architecture.index("-> harvest term proposals"))
+        self.assertIn("reader.enabled: false", setup)  # an unregistered novel crashes the pilot at Sentinel
+        self.assertNotIn("quality or provider failures are recoverable", text_of(ROOT / "HERDR_WORKER_PROTOCOL.md"))
+
     def test_the_operator_guide_covers_what_stops_a_run(self):
         text = text_of(ROOT / "docs/operator-guide.md")
         for needed in ("translate-titles", "title.json", "lean_run_report.json", "python3 -m novel_engine",

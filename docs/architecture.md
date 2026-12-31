@@ -75,26 +75,25 @@ explicit novel config
   -> refine once with the novel's voice
   -> QA against the original source and the refined text
   -> local Markdown formatting (no model)
-  -> harvest term proposals
-  -> output checks
   -> stage the candidate under 04_Work/_lean_runs/<run-id>/_staged_output
-  -> Sentinel on the staged candidate
+  -> harvest term proposals
+  -> output checks and Sentinel on the staged candidate
   -> promote the passing file into 05_Output
 ```
 
 The original source is the reference for meaning. Harvested terms are proposals; a term takes effect only when the owner creates an approved glossary note.
 
-**One chapter is quarantined and the run continues** when QA fails, a format check fails, the last refinement route returns a refusal or other text in place of the chapter, or Sentinel reports a blocker or major finding. The quarantined chapter is not written to `05_Output`; the existing file there is left as it was. A run with quarantined chapters ends with status `partial` and exit code 0.
+**One chapter is quarantined and the run continues** when QA fails, a format check fails, the last refinement route leaves an omission placeholder (`[...]`) in the text, or Sentinel reports a blocker or major finding. The quarantined chapter is not written to `05_Output`; the existing file there is left as it was. A run with quarantined chapters ends with status `partial` and exit code 0.
 
-**The whole run stops** with status `blocked` and exit code 2 when a provider fails after its last route, a Thai title file is missing or contradicts an approved term, the source of a chapter is missing, or the term harvest fails on its last route. Chapters staged before the stop still go through Sentinel and promotion.
+**The whole run stops** with status `blocked` and exit code 2 when a provider fails after its last route (a refinement that every route refuses counts as this), the Thai title file of a chapter with a named title is missing or contradicts an approved term, the source of a chapter is missing, or the term harvest fails on its last route. Chapters staged before the stop still go through Sentinel and promotion.
 
-QA moves to its fallback route only when the judge fails the chapter or its answer cannot be used. A provider that cannot be run is a provider failure and stops the run.
+QA moves to its fallback route when the judge fails the chapter, its answer cannot be used, or its provider fails. The run stops only when the last route's provider fails as well.
 
 Promotion is atomic per file, not across files. A disk error after some files were promoted stops the run and the report names the promoted paths.
 
 **Run evidence** is under `04_Work/_lean_runs/<run-id>/`: `lean_run_report.json`, one folder per chapter with stage checkpoints and `chapter_result.json`, `trace/` with provider requests and answers, and `_staged_output/`.
 
-**Re-running.** A new run ID translates the chapter again and does not look for an earlier result; if the gates pass, the file in `05_Output` is replaced, hand edits included. `--resume` reuses a checkpoint whose inputs are unchanged, except that a failed QA is always judged again. The inputs are the source, the whole glossary, the voice file and the prompts, so approving one term invalidates the checkpoints of every chapter.
+**Re-running.** A new run ID translates the chapter again and does not look for an earlier result. `--resume` reuses a checkpoint whose inputs are unchanged, except that a failed QA is always judged again. Both forms promote every passing chapter in the run's scope again and replace its file in `05_Output`, hand edits included. The inputs are the source, the whole glossary, the voice file, the prompts, and the novel's `config.yaml`, `providers.yaml`, `style_profiles.yaml` and `RESEARCH_PROFILE.yaml`, so approving one term or editing one line of a config invalidates the checkpoints of every chapter.
 
 ## 5. Guardrail Ownership
 
@@ -108,7 +107,7 @@ Promotion is atomic per file, not across files. A disk error after some files we
 
 Fix a recurring defect at the lowest level that catches it safely. Move a novel rule to the project level only when evidence shows it holds across novels with few false positives.
 
-Sentinel grades a missing approved term by the `category` of its glossary note: character, entity, title, system, skill and rank are blockers; organization, location, item, technique and event are major; everything else is minor.
+Sentinel grades a missing approved term by the `category` of its glossary note: character, entity, title, system, skill and rank are blockers; organization, location, item, technique and event are major; everything else is minor. Separately, a QA rule fails a chapter when refinement drops an approved term that the literal draft had, whatever its category.
 
 Glossary coverage checks Chinese as well as Latin source terms and explicit rejected variants. A missing source makes the check unverified, not passed. These checks and spot samples are limited detectors, not proof that meaning is preserved; escaped incidents are tracked in `00_Config/quality_incidents.json`.
 

@@ -18,8 +18,8 @@ novel-pipeline --config "<Novel>/.system/config.yaml" status --run-id <id>
 
 **Gotchas.**
 - Keep batches small (5 chapters): longer runs raise timeout, QA hard-fail, and glossary-drift risk.
-- A missing Thai title file, or a title that contradicts an approved glossary term, stops the whole run (status `blocked`, exit code 2). Neither `--dry-run` nor `preflight` checks the title files, so run `translate-titles` first.
-- A QA `FAIL` or an unusable QA answer goes to the configured fallback judge; a failed rule check quarantines the chapter at once. A chapter that still fails is quarantined and the run continues with the next chapter. A provider that cannot be run after its last route stops the whole run. None of these is a reason to force-accept.
+- A missing Thai title file for a chapter whose source has a named title, or a title that contradicts an approved glossary term, stops the whole run (status `blocked`, exit code 2). Neither `--dry-run` nor `preflight` checks the title files, so run `translate-titles` first.
+- A QA `FAIL`, an unusable QA answer or a failed QA provider goes to the configured fallback judge; a failed rule check quarantines the chapter at once. A chapter that still fails is quarantined and the run continues with the next chapter. A provider that cannot be run after its last route stops the whole run. None of these is a reason to force-accept.
 - A run with quarantined chapters ends with status `partial` and exit code 0: read `<Novel>/04_Work/_lean_runs/<run-id>/lean_run_report.json`, not the exit code.
 - Provider routing and fallbacks come from each novel's `<Novel>/.system/providers.yaml`; do not edit routing to get a run through.
 - Current Go model/variant and Worker checks are in [provider-routing.md](provider-routing.md); historical checkpoints are invalidated by a route change, so inspect rerun scope before resume.
