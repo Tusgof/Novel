@@ -14,4 +14,4 @@ One line per feature: what it is and where its details live. Commands assume the
 | Provider and Worker routing | Verify OpenCode Go model/variant assignments and transport without changing output | [provider-routing.md](provider-routing.md) |
 | Reader snapshot and escaped defects | Derived state, evidence search, incident measurement and reproducibility limits | [workspace-health.md](workspace-health.md) |
 
-Owner-facing phrasing for each request (Thai) is in `NOVEL_OPERATOR_GUIDE.md`; system structure is in `ARCHITECTURE.md`.
+Owner-facing phrasing for each request (Thai) is in `docs/operator-guide.md`; system structure is in `docs/architecture.md`.

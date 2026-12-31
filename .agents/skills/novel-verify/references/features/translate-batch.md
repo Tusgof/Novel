@@ -2,7 +2,7 @@
 
 **What.** The Lean production pipeline for one novel: project approved glossary terms into a source copy → literal translation per block → whole-chapter refinement in the novel's voice → QA against the original → local formatting → guardrails and Sentinel on staging → promotion into `05_Output`. New terms are harvested as `proposed`, never auto-approved.
 
-**How the owner asks.** "ช่วยแปล [เรื่อง] [ช่วงตอน] …" — see `NOVEL_OPERATOR_GUIDE.md` §1.
+**How the owner asks.** "ช่วยแปล [เรื่อง] [ช่วงตอน] …" — see `docs/operator-guide.md`, section "แปลต่อ".
 
 **Drive it.**
 ```

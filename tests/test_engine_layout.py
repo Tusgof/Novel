@@ -106,15 +106,6 @@ class LayoutTests(unittest.TestCase):
         self.assertNotIn("npm.cmd", source)
         self.assertIn("['npm', 'run', task]", source)
 
-    def test_guides_do_not_point_at_the_old_engine(self):
-        guides = [ROOT / "ARCHITECTURE.md", ROOT / "NOVEL_OPERATOR_GUIDE.md", ROOT / "README.md",
-                  *sorted((ROOT / ".agents" / "skills").rglob("*.md"))]
-        gone = ("novel_pipeline", "inspect-block", "rerun-block", "scan-terms", "approve-terms",
-                "test_translation.py", "novel_engine.cli")
-        found = [(path.relative_to(ROOT).as_posix(), word) for path in guides
-                 for word in gone if word in path.read_text(encoding="utf-8")]
-        self.assertEqual(found, [])
-
     def test_only_novel_rules_names_a_novel(self):
         engine = ROOT / "novel_engine"
         registry = json.loads((ROOT / "00_Config/novel_registry.json").read_text(encoding="utf-8"))

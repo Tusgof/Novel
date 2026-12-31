@@ -2,7 +2,7 @@
 
 **What.** Scaffold a new novel folder from an existing one, fetch raw source, prepare glossary, title sidecars, and the novel's voice, then run a small bounded Lean pilot before any production batch.
 
-**How the owner asks.** "ช่วย setup นิยายใหม่ ชื่อ … ลิงก์ fetch …" — see `NOVEL_OPERATOR_GUIDE.md` §3.
+**How the owner asks.** "ช่วย setup นิยายใหม่ ชื่อ … ลิงก์ fetch …" — see `docs/operator-guide.md`, section "ตั้งเรื่องใหม่".
 
 **Drive it.**
 ```
