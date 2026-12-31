@@ -1,6 +1,6 @@
 # Novel Feature Map
 
-One line per feature: what it is and where its details live. Commands assume the repository root as the working directory; the pipeline entry point is `novel-pipeline` (defined in `novel_engine/cli.py`). Registered novels are listed in `00_Config/novel_registry.json`.
+One line per feature: what it is and where its details live. Commands assume the repository root as the working directory; the pipeline entry point is `novel-pipeline` (defined in `novel_engine/cli.py`). Without installing the package, `python3 -m novel_engine` run from the repository root takes the same arguments. Registered novels are listed in `00_Config/novel_registry.json`.
 
 | Feature | What it does | Details |
 |:--|:--|:--|

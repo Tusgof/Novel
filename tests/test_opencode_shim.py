@@ -42,6 +42,14 @@ class OpenCodeProviderTests(unittest.TestCase):
         result = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, cwd=ROOT)
         self.assertEqual(result.returncode, 0, result.stderr)
 
+    def test_shim_finds_the_engine_from_any_folder(self):
+        # -S hides an installed novel_engine, so only the helper's own path setup can find it.
+        env = {name: value for name, value in os.environ.items() if name != "PYTHONPATH"}
+        with tempfile.TemporaryDirectory() as elsewhere:
+            result = subprocess.run(
+                [sys.executable, "-S", str(SHIM), "--help"], capture_output=True, text=True, cwd=elsewhere, env=env)
+        self.assertEqual(result.returncode, 0, result.stderr)
+
     def test_requires_approved_models_and_exact_supported_variants(self):
         for model in (f"{HAIKU}#low", f"{HAIKU}#high", f"{DEEPSEEK}#high", f"{DEEPSEEK}#max"):
             shim.validate_model(model)

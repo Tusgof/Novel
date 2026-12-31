@@ -55,8 +55,9 @@ class LayoutTests(unittest.TestCase):
         self.assertEqual(offenders, [])
 
     def test_the_old_package_is_gone(self):
-        self.assertFalse((ROOT / "novel_pipeline").exists())
-        self.assertFalse((ROOT / "Deep Sea Embers" / "novel_pipeline").exists())
+        # Git leaves ignored __pycache__ folders behind, so look for source files, not for the folders.
+        self.assertEqual(list((ROOT / "novel_pipeline").rglob("*.py")), [])
+        self.assertEqual(list((ROOT / "Deep Sea Embers" / "novel_pipeline").rglob("*.py")), [])
         project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
         self.assertEqual(project["tool"]["setuptools"]["packages"]["find"]["include"], ["novel_engine*"])
 
@@ -84,7 +85,7 @@ class LayoutTests(unittest.TestCase):
                 self.assertNotIn(novel_id, text, f"{path}: {novel_id}")
 
     def test_no_unreferenced_top_level_names(self):
-        # scripts/opencode_provider_shim.py will call the two provider helpers
+        # scripts/opencode_provider_shim.py calls the two provider helpers
         allowed = {"main", "_run_provider_process", "redact_secrets"}
         engine = ROOT / "novel_engine"
         mentions = defaultdict(set)  # word -> the (path, line) places that contain it
