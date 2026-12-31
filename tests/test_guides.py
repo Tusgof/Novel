@@ -9,7 +9,7 @@ import unittest
 from tests.support import ROOT
 
 
-GUIDES = [ROOT / "README.md", ROOT / "docs/operator-guide.md", ROOT / "docs/architecture.md",
+GUIDES = [ROOT / "README.md", ROOT / "AGENTS.md", ROOT / "docs/operator-guide.md", ROOT / "docs/architecture.md",
           ROOT / "HERDR_WORKER_PROTOCOL.md", ROOT / "MoonRead/README.md",
           ROOT / "00_Config/language_playbooks/chinese_to_thai.md",
           *sorted((ROOT / ".agents" / "skills").rglob("*.md"))]
