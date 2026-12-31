@@ -47,7 +47,7 @@ Each novel is an isolated Obsidian vault and runtime context:
 | Novel voice | `<Novel>/.system/lean_voice.md`, `style_profiles.yaml`, `RESEARCH_PROFILE.yaml` | compact refine guidance, genre, tone, source-specific context |
 | Terms and policy | `<Novel>/01_Glossary/`, `02_Database_Views/` | approved terms, aliases, rejected variants, Obsidian notes and novel-specific policies |
 | Source | `<Novel>/03_Raw/` | fetched source and manifest; source of truth for translation input |
-| Run state | `<Novel>/04_Work/`, `<Novel>/06_Logs/` | bounded checkpoints, artifacts, append-only ledger, recovery state |
+| Run state | `<Novel>/04_Work/`, `<Novel>/06_Logs/` | bounded checkpoints, artifacts, recovery state |
 | Product | `<Novel>/05_Output/` | final Thai Markdown only; never used as source input |
 | Evidence | `<Novel>/07_Reports/` | novel-specific reports and checkpoints |
 
