@@ -8,10 +8,10 @@ from types import SimpleNamespace
 import unittest
 import uuid
 
+from novel_engine.providers.trace import write_provider_trace
 from novel_engine.replay.recorded import load_recorded_calls
 from novel_engine.replay.fake_provider import ReplayMiss, ReplayProvider
-from novel_pipeline.providers.trace import write_provider_trace
-from novel_pipeline.types import ProviderResponse
+from novel_engine.types import ProviderResponse
 
 
 FIRST = "2026-01-01T00:00:01+00:00"

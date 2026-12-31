@@ -1,10 +1,15 @@
-"""Describe the engines a replay can drive."""
+"""Describe the engine a replay drives."""
 
 from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
 from types import ModuleType
+
+from novel_engine import paths
+from novel_engine.providers import base, trace
+from novel_engine.run import batch
+from novel_engine.types import ProviderResponse
 
 
 @dataclass(frozen=True)
@@ -21,30 +26,19 @@ class EngineHandle:
 
 
 def load_engine(name: str) -> EngineHandle:
-    # Import inside the branches so that loading one engine never needs the other.
     if name == "novel_pipeline":
-        from novel_pipeline import lean
-        from novel_pipeline.providers import base, trace
-        from novel_pipeline.types import ProviderResponse
-
-        main, shared_root_owner, shared_root_attr = lean.main, lean, "ROOT"
-    elif name == "novel_engine":
-        from novel_engine import paths
-        from novel_engine.providers import base, trace
-        from novel_engine.run import batch
-        from novel_engine.types import ProviderResponse
-
-        main, shared_root_owner, shared_root_attr = batch.main, paths, "CODE_ROOT"
-    else:
+        raise ValueError("The old engine novel_pipeline was removed; "
+                         "entries it built can still be compared, not rebuilt.")
+    if name != "novel_engine":
         raise ValueError(f"Unknown engine: {name}")
     return EngineHandle(
         name=name,
-        main=main,
+        main=batch.main,
         runner_cls=base.ProviderRunner,
         response_cls=ProviderResponse,
         execution_error_cls=base.ProviderExecutionError,
         providers_module=base,
-        shared_root_owner=shared_root_owner,
-        shared_root_attr=shared_root_attr,
+        shared_root_owner=paths,
+        shared_root_attr="CODE_ROOT",
         redact=trace.redact_secrets,
     )

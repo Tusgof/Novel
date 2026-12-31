@@ -1,4 +1,4 @@
-"""Replay the reference set through the candidate engine and report every difference."""
+"""Replay the reference set through novel_engine, the candidate, and report every difference."""
 
 from __future__ import annotations
 
@@ -118,8 +118,7 @@ def _compare_chapter(
 
 
 def compare_candidate(
-    *, data_root: Path, code_root: Path, out_root: Path, engine_name: str = "novel_engine",
-    allow_same_engine: bool = False,
+    *, data_root: Path, code_root: Path, out_root: Path, allow_same_engine: bool = False,
 ) -> dict:
     """Replay every replayable reference chapter from the inputs its entry stores.
 
@@ -132,7 +131,7 @@ def compare_candidate(
     Raises SameEngineError when the candidate built the whole reference set itself, because
     such a comparison proves nothing, unless ``allow_same_engine`` is set.
     """
-    engine = load_engine(engine_name)
+    engine = load_engine("novel_engine")
     out_root = out_root.resolve()
     reference_dir, candidate_dir, work_root = (
         folder_inside(out_root, name) for name in ("reference", "candidate", "work"))

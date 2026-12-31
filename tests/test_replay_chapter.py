@@ -17,8 +17,7 @@ from novel_engine.replay.chapter_replay import replay_chapter
 from novel_engine.replay.engines import load_engine
 from novel_engine.replay.fake_provider import ReplayProvider
 from novel_engine.replay.sandbox import build_sandbox, commit_before
-from novel_pipeline import lean
-from novel_pipeline.config import load_app_config
+from novel_engine.run import batch
 from tests.replay_fixture import NOVEL_FOLDER, build_recorded_fixture, write_glossary_term
 from tests.support import CONFIGS, PinnedTestCase, ROOT, routed_models, setting_masks, snapshot
 
@@ -41,10 +40,20 @@ class SnapshotTests(TemporaryDirectoryTestCase):
         self.assertEqual(set(snapshot(self.tmp, skip=self.tmp / "work/out")), {"file", "stray/"})
 
 
+class LoadEngineTests(unittest.TestCase):
+    def test_the_removed_engine_is_named_in_the_error(self):
+        with self.assertRaises(ValueError) as caught:
+            load_engine("novel_pipeline")
+        self.assertEqual(str(caught.exception), "The old engine novel_pipeline was removed; "
+                                                "entries it built can still be compared, not rebuilt.")
+        with self.assertRaisesRegex(ValueError, r"\AUnknown engine: other\Z"):
+            load_engine("other")
+
+
 class ChapterReplayTests(TemporaryDirectoryTestCase):
     def setUp(self):
         super().setUp()
-        self.engine = load_engine("novel_pipeline")
+        self.engine = load_engine("novel_engine")
         self.fixture = build_recorded_fixture(self.tmp / "data", self.engine)
         self.novel_root = self.fixture.data_root / self.fixture.novel_folder
         self.run_dir = self.novel_root / "04_Work/_lean_runs" / self.fixture.run_id
@@ -116,7 +125,7 @@ class ChapterReplayTests(TemporaryDirectoryTestCase):
                          (self.run_dir / "_staged_output/ch001/ch001.md").read_bytes())
 
     def test_sentinel_crash_is_reported_as_a_blocked_engine(self):
-        with patch.object(lean, "_run_production_sentinel", side_effect=RuntimeError("no Sentinel")):
+        with patch.object(batch, "run_production_sentinel", side_effect=RuntimeError("no Sentinel")):
             outcome = self._replay("ch001")
         self.assertEqual((outcome.replayable, outcome.reason), (False, "engine_blocked:ProductionGateError"))
         self.assertEqual((outcome.status, outcome.error), ("blocked", "ProductionGateError: no Sentinel"))
@@ -322,7 +331,7 @@ class SandboxTests(TemporaryDirectoryTestCase):
             with self.subTest(novel_folder):
                 sandbox = build_sandbox(data_root=ROOT, code_root=ROOT, novel_folder=novel_folder, chapter_ids=[],
                                         dest=self.tmp / "novels" / novel_folder)
-                config = load_app_config(sandbox.config_path)
+                config = engine_config.load_app_config(sandbox.config_path)
                 self.assertEqual(config.workspace.root, sandbox.novel_root)
 
     def test_untracked_files_and_the_present_state_come_from_disk(self):

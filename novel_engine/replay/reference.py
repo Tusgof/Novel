@@ -37,6 +37,10 @@ class UnknownNovelError(ValueError):
     """The build was limited to a novel that is not registered."""
 
 
+class ForeignReferenceError(ValueError):
+    """The reference set holds entries of another engine, which this build could not make again."""
+
+
 def folder_inside(root: Path, *names: str) -> Path:
     """Return root/names, which may get deleted, so every name must be safe and no link may lead elsewhere."""
     for name in names:
@@ -345,6 +349,27 @@ def _stored_outcomes(reference_dir: Path) -> list[dict]:
     return outcomes
 
 
+def _refuse_foreign_entries(reference_dir: Path, engine_name: str) -> None:
+    """Raise ForeignReferenceError when any entry, one left aside included, names another engine as its builder.
+
+    An entry needs only that name to count, even if no comparison could use it. One that cannot be read is passed over.
+    """
+    entries = [reference_dir.joinpath(*ids.values()) for ids in stored_ids(reference_dir)]
+    found = set()
+    for entry in entries + _entries_aside(reference_dir):
+        try:
+            stored = read_json(entry / "chapter.json")
+        except OSError:
+            continue
+        if isinstance(stored, dict) and isinstance(stored.get("engine"), str):
+            found.add(stored["engine"])
+    foreign = sorted(found - {engine_name})
+    if foreign:
+        raise ForeignReferenceError(
+            f"The reference set in {reference_dir} holds entries built by {', '.join(foreign)}, "
+            f"which {engine_name} must not replace; use another --out")
+
+
 def _summary_entry(outcome: dict) -> dict:
     """Return the outcome without the engine's error message, which may quote the chapter.
 
@@ -397,7 +422,7 @@ def build_reference(
     data_root: Path,
     code_root: Path,
     out_root: Path,
-    engine_name: str = "novel_pipeline",
+    engine_name: str = "novel_engine",
     tracked_at: str = "auto",
     novels: list[str] | None = None,
     replace: bool = False,
@@ -413,6 +438,9 @@ def build_reference(
 
     ``tracked_at`` picks the tracked files: today's ("worktree"), those of the last commit
     before the run ("run-date"), or today's first and the commit's when that fails ("auto").
+
+    Raises ForeignReferenceError, before touching any file, when another engine built any entry
+    of the set, whatever ``replace`` and ``novels`` say.
     """
     if tracked_at not in TRACKED_AT:
         raise ValueError(f"tracked_at must be one of {TRACKED_AT}, got {tracked_at!r}")
@@ -422,6 +450,7 @@ def build_reference(
     engine = load_engine(engine_name)
     out_root = out_root.resolve()
     reference_dir, work_root = folder_inside(out_root, "reference"), folder_inside(out_root, "work")
+    _refuse_foreign_entries(reference_dir, engine.name)
     summary_path = reference_dir / "summary.json"
     for folder in (reference_dir, work_root):
         folder.mkdir(parents=True, exist_ok=True)
