@@ -4,7 +4,7 @@
 
 **How the owner asks.** Usually as part of translation or repair; directly as "ตรวจ glossary …" or an audit request (`NOVEL_OPERATOR_GUIDE.md` §5).
 
-**Drive it.** Harvested terms are in the run's `<Novel>/04_Work/_lean_runs/<run-id>/<chapter>/glossary_proposed.json`; approving one means creating its note in the novel's `01_Glossary/` (or editing the note if one exists), a Markdown file whose frontmatter sets `original_term`, `thai_term` and `status: approved`.
+**Drive it.** Harvested terms are in the run's `<Novel>/04_Work/_lean_runs/<run-id>/<chapter>/glossary_proposed.json`; approving one means creating its note in the novel's `01_Glossary/` (or editing the note if one exists), a Markdown file whose frontmatter sets `original_term`, `thai_term`, `category` and `status: approved`. Copy `category` from the proposal: it decides how serious a missing term is at the Sentinel gate.
 
 **Verify.** Sentinel reports no rejected variant and no missing approved term for the affected chapters ([quality-gates.md](quality-gates.md)).
 
