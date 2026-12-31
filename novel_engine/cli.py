@@ -316,11 +316,15 @@ def cmd_lean_run(args: argparse.Namespace, config) -> int:
 
 
 def cmd_translate_titles(args: argparse.Namespace, config) -> int:
-    translate_chapter_titles(
-        config=config,
-        chapter_ids=parse_chapter_range(args.chapter_range),
-        run_id=args.run_id or "",
-    )
+    try:
+        translate_chapter_titles(
+            config=config,
+            chapter_ids=parse_chapter_range(args.chapter_range),
+            run_id=args.run_id or "",
+        )
+    except Exception as exc:
+        print(f"[ERROR] Title translation failed: {exc}", file=sys.stderr)
+        return 1
     return 0
 
 

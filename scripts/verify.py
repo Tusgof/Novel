@@ -66,7 +66,7 @@ def main() -> int:
     if args.reader:
         tasks.extend(['build', 'test:reader'])
     for task in tasks:
-        subprocess.run(['npm.cmd' if os.name == 'nt' else 'npm', 'run', task], cwd=ROOT / 'MoonRead', check=True)
+        subprocess.run(['npm', 'run', task], cwd=ROOT / 'MoonRead', check=True)
     print('PASS: verify')
     return 0
 

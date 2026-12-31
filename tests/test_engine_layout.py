@@ -96,6 +96,16 @@ class LayoutTests(unittest.TestCase):
             parameter = inspect.signature(stage).parameters["prompt_store"]
             self.assertIs(parameter.default, inspect.Parameter.empty, stage.__name__)
 
+    def test_methods_nothing_calls_are_gone(self):
+        source = "\n".join(path.read_text(encoding="utf-8") for path in (ROOT / "novel_engine").rglob("*.py"))
+        for name in ("ensure_translation_ready", "pre_qa_blocks_runtime", "cache_skips_runtime"):
+            self.assertNotIn(name, source)
+
+    def test_the_repository_check_names_no_windows_command(self):
+        source = (ROOT / "scripts/verify.py").read_text(encoding="utf-8")
+        self.assertNotIn("npm.cmd", source)
+        self.assertIn("['npm', 'run', task]", source)
+
     def test_guides_do_not_point_at_the_old_engine(self):
         guides = [ROOT / "ARCHITECTURE.md", ROOT / "NOVEL_OPERATOR_GUIDE.md", ROOT / "README.md",
                   *sorted((ROOT / ".agents" / "skills").rglob("*.md"))]
