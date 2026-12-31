@@ -49,6 +49,45 @@ class GlossaryNoteTests(unittest.TestCase):
         self.assertEqual(entry.thai_term, "ซาราห์")
         self.assertEqual(entry.rejected_variants, ("ซาร่าห์",))
 
+    def parse_note(self, original_term: str, *, status: str, aliases: tuple[str, ...], thai_term: str = "") -> GlossaryEntry:
+        """Write a note with these aliases and return what the engine reads from it."""
+        path = Path(self.enterContext(tempfile.TemporaryDirectory())) / f"{original_term}.md"
+        path.write_text(
+            f"---\ntype: glossary-term\noriginal_term: {original_term}\nthai_term: {thai_term}\nstatus: {status}\naliases:\n"
+            + "".join(f"  - {alias}\n" for alias in aliases)
+            + "source_language: zh\ncategory: term\n---\n\nBody\n",
+            encoding="utf-8",
+        )
+        return parse_glossary_note(path)
+
+    def test_note_aliases_filter_the_same_terms_as_the_old_glossary_scan(self):
+        """The scan is gone; what survives is that a note of any status names its term and its aliases."""
+        blocked = set()
+        for original_term, status, alias in (
+            ("邓肯船", "proposed", "肯船"), ("废弃术语", "rejected", "拒绝别名"), ("旧称", "deprecated", "旧别名"),
+        ):
+            entry = self.parse_note(original_term, status=status, aliases=(alias,))
+            self.assertEqual(entry.status, status)
+            blocked |= {entry.original_term, *entry.aliases}
+
+        candidates = ["邓肯船", "肯船", "废弃术语", "拒绝别名", "旧称", "旧别名", "无关词"]
+        self.assertEqual([term for term in candidates if term not in blocked], ["无关词"])
+
+    def test_note_aliases_show_the_same_collisions_as_the_old_conflicts_report(self):
+        """The report is gone; what survives is that the notes it compared give their aliases."""
+        entries = [
+            self.parse_note("失乡号", thai_term="เรือ失乡号", status="approved", aliases=("鲸船",)),
+            self.parse_note("Containment Sector", thai_term="ภาคส่วนกักกัน", status="approved",
+                            aliases=("Containment Department",)),
+            self.parse_note("邓肯船", thai_term="เรือดันแคน", status="approved", aliases=("鲸船",)),
+        ]
+
+        def owners(alias: str) -> list[tuple[str, str]]:
+            return [(entry.original_term, entry.thai_term) for entry in entries if alias in entry.aliases]
+
+        self.assertEqual(owners("鲸船"), [("失乡号", "เรือ失乡号"), ("邓肯船", "เรือดันแคน")])
+        self.assertEqual(owners("Containment Department"), [("Containment Sector", "ภาคส่วนกักกัน")])
+
 
 class SourceTermTests(unittest.TestCase):
     def test_resolve_glossary_subset_does_not_match_alphabetic_terms_inside_words(self):

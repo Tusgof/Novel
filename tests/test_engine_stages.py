@@ -111,6 +111,13 @@ class SplitBlocksTests(unittest.TestCase):
         blocks = split_blocks("ch020", "The story ends here.\n\nFootnotes:\n[1]", "en", non_zh_limit=500)
         self.assertTrue(blocks[0].source_text.endswith("Footnotes:\n[1]"))
 
+    def test_thai_mojibake_in_a_chinese_source_is_rejected(self):
+        """Garbled Thai in a Chinese source is refused; the glossary scan of the old engine relied on this."""
+        with self.assertRaises(ValueError) as caught:
+            validate_text_script("เธชเธฑเธเธเธฒ", "zh")
+        message = str(caught.exception)
+        self.assertTrue("mojibake" in message or "unexpected characters" in message, message)
+
     def test_chinese_source_kaomoji_thai_digits_are_not_mojibake(self):
         validate_text_script("胡土豆：٩(๑^o^๑)۶", "zh")  # raises when it takes the text for mojibake
 
