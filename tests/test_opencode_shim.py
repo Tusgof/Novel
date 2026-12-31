@@ -7,13 +7,16 @@ import io
 import json
 import os
 from pathlib import Path
+import subprocess
+import sys
 import tempfile
 import unittest
 from unittest.mock import patch
 
-from tests.support import load_script
+from tests.support import ROOT, load_script
 
 
+SHIM = ROOT / "scripts/opencode_provider_shim.py"
 shim = load_script("scripts/opencode_provider_shim.py")
 HAIKU = "opencode-go/claude-haiku-5-5"
 DEEPSEEK = "opencode-go/deepseek-v4.1-flash"
@@ -31,6 +34,14 @@ def response(text="ข้อความไทย", reason="stop"):
 
 
 class OpenCodeProviderTests(unittest.TestCase):
+    def test_shim_loads_when_the_old_engine_cannot_be_imported(self):
+        code = (
+            "import sys, runpy; sys.modules['novel_pipeline'] = None; "
+            f"runpy.run_path({str(SHIM)!r}, run_name='shim_under_test')"
+        )
+        result = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, cwd=ROOT)
+        self.assertEqual(result.returncode, 0, result.stderr)
+
     def test_requires_approved_models_and_exact_supported_variants(self):
         for model in (f"{HAIKU}#low", f"{HAIKU}#high", f"{DEEPSEEK}#high", f"{DEEPSEEK}#max"):
             shim.validate_model(model)

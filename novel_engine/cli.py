@@ -365,3 +365,7 @@ def main(argv: list[str] | None = None) -> int:
         return 1
 
     return COMMAND_HANDLERS[args.command](args, config)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

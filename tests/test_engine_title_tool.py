@@ -12,7 +12,7 @@ import tempfile
 import unittest
 from unittest.mock import Mock, patch
 
-from novel_engine import title_tool
+from novel_engine import cli, title_tool
 from novel_engine.config import load_app_config
 from novel_engine.providers.base import ProviderRunner
 from novel_engine.types import GlossaryEntry, ProviderResponse, ProviderSpec, StageRouting
@@ -121,6 +121,23 @@ class TitleToolTests(PinnedTestCase):
         self.assertEqual(printed, "")
         self.assertEqual(list(self.novel_root.glob("04_Work/*/title.json")), [])
         self.assert_pinned([("requests", requests), ("outcome", outcome)], self.masks)
+
+    def test_report_is_written_when_the_logs_folder_does_not_exist(self):
+        (self.novel_root / "06_Logs").rmdir()
+
+        def answer(runner, request, **retry):
+            titles = [{"chapter_id": chapter_id, "thai_title": title}
+                      for chapter_id, title in ANSWERS[request.stage].items()]
+            return ProviderResponse(provider=runner.spec.name, command=("fixture",), model=request.model,
+                                    stage=request.stage, stdout=json.dumps({"titles": titles}, ensure_ascii=False))
+
+        with patch.object(ProviderRunner, "run_with_retry", answer), patch.object(cli, "configure_logging"), \
+                contextlib.redirect_stdout(io.StringIO()):
+            code = cli.main(["--config", str(self.novel_root / ".system/config.yaml"),
+                             "translate-titles", "--range", "ch001-ch003"])
+        self.assertEqual(code, 0)
+        report = json.loads((self.novel_root / "06_Logs/title_translation_last.json").read_text(encoding="utf-8"))
+        self.assertEqual(report["chapter_ids"], list(SOURCE_TITLES))
 
 
 class TitleToolPartTests(unittest.TestCase):

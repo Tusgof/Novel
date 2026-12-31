@@ -11,6 +11,7 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+import tomllib
 from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
@@ -249,6 +250,16 @@ class CliTests(PinnedTestCase):
         self.assertEqual(done.returncode, 0)
         for command in COMMANDS:
             self.assertIn(command, done.stdout)
+
+    def test_module_form_of_cli_runs_the_command(self):
+        result = subprocess.run(
+            [sys.executable, "-m", "novel_engine.cli", "--help"], capture_output=True, text=True, cwd=ROOT)
+        self.assertEqual(result.returncode, 0)
+        self.assertIn("usage: novel-pipeline", result.stdout)
+
+    def test_installed_command_points_at_the_new_engine(self):
+        project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+        self.assertEqual(project["project"]["scripts"], {"novel-pipeline": "novel_engine.cli:main"})
 
 
 class PortedCliTests(unittest.TestCase):

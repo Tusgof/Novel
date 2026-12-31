@@ -194,6 +194,14 @@ class PortedFunctionTests(PinnedTestCase):
                     self.assertIn(expected, result[2])
         self.assert_pinned(outcomes)
 
+    def test_missing_title_errors_name_a_command_that_exists(self):
+        for inputs in ((OHK, "en", "ch002", "Chapter 2: No Sidecar"), (DSE, "zh", "ch004", "第四章 名字")):
+            with self.subTest(inputs=inputs):
+                (_, error, message), _ = title_outcome(*inputs)
+                self.assertEqual(error, "RuntimeError")
+                self.assertIn("Run the translate-titles command for this range", message)
+                self.assertNotIn("translate_chapter_titles.py", message)
+
     def test_hgd_title_rules_match_the_old_engine(self):
         cases = [("map", new_rules.HGD_TITLE_MAP),
                  ("pattern", [new_rules.HGD_TITLE_RE.pattern, new_rules.HGD_TITLE_RE.flags])]
