@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ast
+import inspect
 from collections import defaultdict
 import json
 from pathlib import Path
@@ -15,6 +16,9 @@ from unittest.mock import patch
 
 from novel_engine import paths
 from novel_engine.paths import find_repo_root
+from novel_engine.stages.qa import run_qa_stage
+from novel_engine.stages.refine import run_refine_stage
+from novel_engine.stages.translate import run_literal_translation_stage
 from tests.support import ROOT
 
 
@@ -70,6 +74,27 @@ class LayoutTests(unittest.TestCase):
         code = [name for name in listed if name.endswith((".py", ".sh", ".mjs", ".js", ".ts", "package.json"))]
         self.assertEqual(code, [])
         self.assertEqual([name for name in listed if "/reader-web/" in name or "/scripts/" in name], [])
+
+    def test_novel_folders_keep_only_the_title_prompts(self):
+        registry = json.loads((ROOT / "00_Config/novel_registry.json").read_text(encoding="utf-8"))
+        for novel in registry["novels"]:
+            listed = subprocess.run(["git", "ls-files", "-z", "--", novel["folder"]], cwd=ROOT,
+                                    capture_output=True, check=True).stdout.decode("utf-8").split("\0")
+            prompts = sorted(Path(name).name for name in listed if "/prompts/" in name)
+            with self.subTest(novel["folder"]):
+                self.assertEqual(prompts, ["title_literal_translation.md", "title_refinement.md"])
+                self.assertEqual([name for name in listed if "/00_Templates/" in name], [])
+
+    def test_only_the_title_tool_reads_a_novels_own_prompts(self):
+        engine = ROOT / "novel_engine"
+        readers = sorted(path.relative_to(engine).as_posix() for path in engine.rglob("*.py")
+                         if "workspace.prompts" in path.read_text(encoding="utf-8"))
+        self.assertEqual(readers, ["title_tool.py"])
+
+    def test_stages_require_a_prompt_store(self):
+        for stage in (run_literal_translation_stage, run_refine_stage, run_qa_stage):
+            parameter = inspect.signature(stage).parameters["prompt_store"]
+            self.assertIs(parameter.default, inspect.Parameter.empty, stage.__name__)
 
     def test_guides_do_not_point_at_the_old_engine(self):
         guides = [ROOT / "ARCHITECTURE.md", ROOT / "NOVEL_OPERATOR_GUIDE.md", ROOT / "README.md",

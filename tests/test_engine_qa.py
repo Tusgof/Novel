@@ -8,13 +8,16 @@ from __future__ import annotations
 import unittest
 from unittest.mock import Mock, patch
 
+from novel_engine.prompts import PromptStore
 from novel_engine.providers.base import ProviderOutputError
 from novel_engine.stages.qa import run_qa_stage, run_rule_checks
 from novel_engine.types import (
     GlossaryEntry, LiteralDraft, LiteralSentencePair, ProviderResponse, RefinedDraft, StyleProfile, TextBlock,
 )
+from tests.support import ROOT
 
 
+PROMPTS = PromptStore(ROOT / "prompts/lean")
 RENDER = "novel_engine.stages.qa.PromptStore.render"
 FOUR_PAIRS = (("s1", "l1"), ("s2", "l2"), ("s3", "l3"), ("s4", "l4"))
 RESEARCH_CONTEXT = "Title: Deep Sea Embers\nSource URL: https://example.com/original"
@@ -85,7 +88,7 @@ class RuleTests(unittest.TestCase):
         runner = judge()
 
         report = run_qa_stage(
-            config=Mock(),
+            config=Mock(), prompt_store=PROMPTS,
             **drafts("source", [("s1", "GLOSSARY_TERM remains in the fog")], "เรือลำนั้นยังคงอยู่ในหมอก",
                      block_id="ch021-block-003"),
             glossary_subset=[GlossaryEntry(
@@ -106,7 +109,7 @@ class RuleTests(unittest.TestCase):
         runner = judge()
 
         report = run_qa_stage(
-            config=Mock(),
+            config=Mock(), prompt_store=PROMPTS,
             **drafts("Yellow Sea", [("Yellow Sea", "ทะเลตะวันตก")], "พวกเขาข้ามทะเลเหลืองไป", block_id="ch009-block-001"),
             glossary_subset=[GlossaryEntry(
                 original_term="West Sea", thai_term="ทะเลตะวันตก", category="location", status="approved",
@@ -126,7 +129,7 @@ class JudgeAnswerTests(unittest.TestCase):
     def test_qa_rule_warning_does_not_block_ai_pass(self):
         """Rule warnings remain visible but do not fail a PASS from the judge."""
         report = run_qa_stage(
-            config=Mock(),
+            config=Mock(), prompt_store=PROMPTS,
             **drafts("source", FOUR_PAIRS, "เด็กหนุ่มยืนมองทะเลอย่างเงียบงัน", block_id="ch021-block-002"),
             glossary_subset=[GlossaryEntry(
                 original_term="Duncan", thai_term="GLOSSARY_TERM", category="character", aliases=("Dunkan",),
@@ -144,7 +147,7 @@ class JudgeAnswerTests(unittest.TestCase):
     def test_qa_ai_judge_finding_still_blocks(self):
         """AI judge fail lines still block even when rule findings are warnings."""
         report = run_qa_stage(
-            config=Mock(),
+            config=Mock(), prompt_store=PROMPTS,
             **drafts("source", FOUR_PAIRS, "ดันแคนยืนมองพิธีกรรมด้วยสีหน้าเย็นชาและกล่าวว่าทุกอย่างกำลังผิดพลาด",
                      block_id="ch021-block-002"),
             glossary_subset=[],
@@ -159,7 +162,7 @@ class JudgeAnswerTests(unittest.TestCase):
     def test_qa_markdown_bold_fail_line_still_blocks(self):
         """AI judge fail lines wrapped in markdown still block."""
         report = run_qa_stage(
-            config=Mock(),
+            config=Mock(), prompt_store=PROMPTS,
             **drafts("source", [("s1", "l1")], "ข้อความแปล", block_id="ch177-block-001"),
             glossary_subset=[],
             provider_runner=judge("**FAIL: pronoun drift remains.**"),
@@ -184,7 +187,7 @@ class JudgeAnswerTests(unittest.TestCase):
             with self.subTest(verdict):
                 with self.assertRaises(ProviderOutputError) as caught:
                     run_qa_stage(
-                        config=config,
+                        config=config, prompt_store=PROMPTS,
                         **drafts("English source", [("English source", "ฉบับแปลตรง")], "ฉบับขัดเกลาภาษาไทย"),
                         glossary_subset=[],
                         provider_runner=judge(verdict),
@@ -203,7 +206,7 @@ class PromptTests(unittest.TestCase):
         config.style_profile_for_name = Mock(return_value=profile)
 
         report = run_qa_stage(
-            config=config,
+            config=config, prompt_store=PROMPTS,
             **drafts("原文。", [("原文。", "สวัสดีครับ")], "สวัสดีครับ"),
             glossary_subset=[],
             provider_runner=judge("PASS: faithful translation with no omissions."),
@@ -223,7 +226,7 @@ class PromptTests(unittest.TestCase):
         config.research_context_text = Mock(return_value=RESEARCH_CONTEXT)
 
         report = run_qa_stage(
-            config=config,
+            config=config, prompt_store=PROMPTS,
             **drafts("原文。", [("原文。", "สวัสดีครับ")], "สวัสดีครับ"),
             glossary_subset=[],
             provider_runner=judge("PASS: faithful translation with no omissions."),
@@ -245,7 +248,7 @@ class PromptTests(unittest.TestCase):
         config.research_context_text = Mock(return_value="")
 
         report = run_qa_stage(
-            config=config,
+            config=config, prompt_store=PROMPTS,
             **drafts(source_text, [(source_text, literal_text)], refined_text),
             glossary_subset=[],
             provider_runner=judge("PASS: faithful translation."),

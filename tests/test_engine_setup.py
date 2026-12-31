@@ -268,7 +268,7 @@ class NewNovelSetupTests(unittest.TestCase):
 
     def test_a_missing_template_folder_is_an_error_before_anything_is_written(self):
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))
-        for folder in ("prompts", "00_Templates"):
+        for folder in ("prompts",):
             templates = root / f"without-{folder}"
             shutil.copytree(ROOT / "novel_engine/templates", templates)
             shutil.rmtree(templates / folder)
@@ -289,11 +289,10 @@ class NewNovelSetupTests(unittest.TestCase):
                 template_config=load_app_config(ROOT / CONFIGS[0]), project_root=target,
                 title="Demo", source_url="https://example.invalid/toc",
             )
-            for folder in ("prompts", "00_Templates"):
-                expected = tree_digest(templates / folder)
-                self.assertTrue(expected)
-                self.assertNotEqual(expected, tree_digest(ROOT / "Deep Sea Embers" / folder))
-                self.assertEqual(tree_digest(target / folder), expected)
+            self.assertEqual(sorted(path.name for path in (target / "prompts").iterdir()),
+                             ["title_literal_translation.md", "title_refinement.md"])
+            self.assertEqual(tree_digest(target / "prompts"), tree_digest(templates / "prompts"))
+            self.assertFalse((target / "00_Templates").exists())
 
 
 class InventedTemplateSetupTests(unittest.TestCase):
@@ -376,10 +375,10 @@ providers:
 
         self.assertEqual(result["project_root"], target_root.resolve())
         for name in ("NOVEL_PROFILE.yaml", "RESEARCH_PROFILE.yaml", ".system/config.yaml", ".system/providers.yaml",
-                     "prompts/literal_translation.md", "00_Templates/Term-Template.md",
-                     "00_Templates/Research-Profile.yaml"):
+                     "prompts/title_literal_translation.md", "prompts/title_refinement.md"):
             with self.subTest(name):
                 self.assertTrue((target_root / name).exists())
+        self.assertFalse((target_root / "00_Templates").exists())
 
         profile_payload = yaml.safe_load((target_root / "NOVEL_PROFILE.yaml").read_text(encoding="utf-8"))
         self.assertEqual(profile_payload["novel_id"], "second-novel")

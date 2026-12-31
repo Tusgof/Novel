@@ -14,5 +14,5 @@ novel-pipeline --config "<Novel>/.system/config.yaml" resume --run-id <id> --man
 **Gotchas.**
 - Provider configs name commands, not machine paths. If a provider shows as missing, fix PATH rather than writing an absolute path into a config.
 - Preserve unrelated edits. Isolate large changes; never reset, stash or hide someone else's work.
-- Use the novel's `00_Templates/Recovery-Drill-Checklist.md` where present. Inspect Git history first; only restore with owner approval. Never restore runtime data from Git.
+- Inspect Git history first; only restore with owner approval. Never restore runtime data from Git.
 - Tests: `python -m unittest tests.test_engine_config tests.test_engine_setup tests.test_engine_run tests.test_engine_stages tests.test_engine_adapters` at the root.

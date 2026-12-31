@@ -11,6 +11,7 @@ from unittest.mock import Mock, patch
 
 from novel_engine.checks import apply_source_script_annotation_repairs
 from novel_engine.novel_rules import _TDU_CHAPTER_REPAIR_RULES, _TDU_REPAIR_RULES, apply_tdu_repairs
+from novel_engine.prompts import PromptStore
 from novel_engine.providers.base import ProviderOutputError
 from novel_engine.stages.format import split_long_paragraphs
 from novel_engine.stages.helpers import format_glossary_subset
@@ -21,8 +22,10 @@ from novel_engine.text_utils import split_blocks, validate_text_script
 from novel_engine.types import (
     GlossaryEntry, LiteralDraft, LiteralSentencePair, ProviderResponse, RefinedDraft, StyleProfile, TextBlock,
 )
+from tests.support import ROOT
 
 
+PROMPTS = PromptStore(ROOT / "prompts/lean")
 RESEARCH_CONTEXT = "Title: Deep Sea Embers\nSource URL: https://example.com/original"
 
 
@@ -204,7 +207,7 @@ class ProviderStageTests(unittest.TestCase):
             block_id=block_id, chapter_id=block_id.split("-")[0], source_text=source, source_language=language)
         with patch("novel_engine.stages.translate.PromptStore.render", return_value="literal prompt") as render:
             draft = run_literal_translation_stage(
-                config=self.config, block=block, glossary_subset=list(glossary_subset), provider_runner=self.runner)
+                config=self.config, prompt_store=PROMPTS, block=block, glossary_subset=list(glossary_subset), provider_runner=self.runner)
         return draft, render.call_args.kwargs
 
     def run_refine(self, style_profile_key: str):
@@ -215,7 +218,7 @@ class ProviderStageTests(unittest.TestCase):
             sentence_pairs=(LiteralSentencePair(source_sentence="原文。", literal_sentence="สวัสดีครับ"),))
         with patch("novel_engine.stages.refine.PromptStore.render", return_value="refine prompt") as render:
             draft = run_refine_stage(
-                config=self.config, block=block, literal_draft=literal, glossary_subset=[],
+                config=self.config, prompt_store=PROMPTS, block=block, literal_draft=literal, glossary_subset=[],
                 style_profile_key=style_profile_key, provider_runner=self.runner)
         return draft, render.call_args.kwargs
 
@@ -287,7 +290,7 @@ class ProviderStageTests(unittest.TestCase):
         block = TextBlock(block_id="ch001-block-001", chapter_id="ch001", source_text="Hello.", source_language="en")
         with patch("novel_engine.stages.qa.PromptStore.render", return_value="qa prompt"):
             qa_report = run_qa_stage(
-                config=self.config, block=block, literal_draft=literal, glossary_subset=[], provider_runner=self.runner,
+                config=self.config, prompt_store=PROMPTS, block=block, literal_draft=literal, glossary_subset=[], provider_runner=self.runner,
                 refined_draft=RefinedDraft(block_id=block.block_id, chapter_id=block.chapter_id, refined_text="สวัสดี"))
         self.assertEqual(qa_report.metadata["duration_seconds"], 8.0)
         self.assertEqual(qa_report.metadata["model"], "qa-model")

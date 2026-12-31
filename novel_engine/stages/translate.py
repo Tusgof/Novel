@@ -16,9 +16,8 @@ def run_literal_translation_stage(
     glossary_subset: list[GlossaryEntry],
     provider_runner: ProviderRunner,
     model: str = "",
-    prompt_store: PromptStore | None = None,
+    prompt_store: PromptStore,
 ) -> LiteralDraft:
-    prompt_store = prompt_store or PromptStore(config.workspace.prompts)
     formatted_glossary = format_glossary_subset(glossary_subset)
     source_for_prompt = " ".join(line.strip() for line in block.source_text.splitlines() if line.strip())
     prompt = prompt_store.render(
