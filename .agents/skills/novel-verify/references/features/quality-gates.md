@@ -5,9 +5,9 @@
 **How the owner asks.** "รัน guardrails + Sentinel", or implicitly at the end of any translation, repair, or publication.
 
 **Drive it.**
-```
-python scripts/sentinel_quality_report.py --novel deep-sea-embers --chapters ch211-ch215 --fail-on major --scope ch211-ch215
-python scripts/check_output_quality_guardrails.py --help
+```bash
+python3 scripts/sentinel_quality_report.py --novel deep-sea-embers --chapters ch211-ch215 --fail-on major --scope ch211-ch215
+python3 scripts/check_output_quality_guardrails.py --novel deep-sea-embers --chapters ch211-ch215
 ```
 
 **Verify.** Sentinel exits successfully at `--fail-on major` for the touched scope,
@@ -19,7 +19,7 @@ is false on blocked input and unknown (`null`) on green checks, never a release 
 
 **Gotchas.**
 - Always pass an explicit novel and chapter scope. Full-workspace scans are refused by the MoonRead gate unless deliberately allowed.
-- A Sentinel blocker or major finding means stop and report, not re-run until green.
+- Inside a Lean run, a Sentinel blocker or major finding quarantines that chapter and the run continues with the others. Do not re-run the chapter until the cause is found; never re-run until green.
 - Missing/unreadable source blocks source-backed acceptance rather than silently
   reporting zero semantic findings. Chinese approved terms participate in coverage;
   rejected variants remain blockers even if the canonical Thai also appears.

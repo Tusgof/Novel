@@ -6,7 +6,7 @@ One line per feature: what it is and where its details live. Commands assume the
 |:--|:--|:--|
 | Translate a batch | Lean production run for a bounded chapter range (5 chapters by default) | [translate-batch.md](translate-batch.md) |
 | Repair a chapter | Find the cause of a defect in one chapter, fix only what is needed, prevent recurrence | [repair-chapter.md](repair-chapter.md) |
-| Glossary | Propose, review, and approve terms; approved terms feed the literal pass | [glossary.md](glossary.md) |
+| Glossary | Review harvested term proposals; a term is approved by creating its glossary note, and approved terms feed the literal pass | [glossary.md](glossary.md) |
 | Quality gates | Output guardrails and Sentinel on the touched scope | [quality-gates.md](quality-gates.md) |
 | Publish to MoonRead | Regenerate reader content from verified output and verify the reader build | [moonread-publish.md](moonread-publish.md) |
 | Set up a new novel | Scaffold, fetch raw source, pilot the voice | [new-novel-setup.md](new-novel-setup.md) |

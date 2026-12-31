@@ -99,7 +99,7 @@ Every research log file MUST contain exactly these 6 sections, in this order, us
 **Rules**:
 - Use numbered lists for sequential steps.
 - Use bullet lists for non-sequential changes.
-- Include exact commands in fenced code blocks with the shell language tag (e.g., ` ```powershell `).
+- Include exact commands in fenced code blocks with the shell language tag (e.g., ` ```bash `).
 - If the method is identical to a prior log, use a cross-reference: "อ้างอิงขั้นตอนจากบันทึก `YYYY-MM-DD_<slug>.md` section 3"
 - Specify: tool versions, environment variables set, config files modified, and any parameters changed.
 
@@ -266,8 +266,8 @@ Copy this template when starting a new research log:
 
 ### Step 2: Commit and push to GitHub
 
-```powershell
-cd (git rev-parse --show-toplevel)
+```bash
+cd "$(git rev-parse --show-toplevel)"
 git add 01_Research_Log/
 git commit -m "research-log: <short description of experiment>"
 git push origin main

@@ -6,14 +6,14 @@ OpenCode JSON into ProviderRunner. `.opencode/agents/novel-worker.md` selects th
 execution Worker; `HERDR_WORKER_PROTOCOL.md` keeps its authority bounded.
 
 **Drive it.** From the repository root:
-```
+```bash
 opencode --version
-python -m unittest tests.test_opencode_shim tests.test_engine_config tests.test_engine_setup tests.test_engine_providers tests.test_engine_run tests.test_engine_stages tests.test_engine_adapters -v
+python3 -m unittest tests.test_opencode_shim tests.test_engine_config tests.test_engine_setup tests.test_engine_providers tests.test_engine_routes tests.test_engine_run tests.test_engine_stages tests.test_engine_adapters -v
 novel-pipeline --config "<Novel>/.system/config.yaml" preflight
 ```
-Run `python -m unittest test_validate_herdr_envelope -v` from `scripts/`.
+Run `python3 -m unittest test_validate_herdr_envelope -v` from `scripts/`.
 
-**Verify.** All six configs select only the approved Go routes and variants;
+**Verify.** The configs of all nine registered novels select only the approved Go routes and variants;
 the helper resolves to the root shared script; missing OpenCode blocks preflight;
 truncated/empty/tool/error output is rejected; historical Luna envelopes still
 validate. A provider-backed smoke uses invented text in an isolated fixture and

@@ -12,9 +12,9 @@ Brand palette:
 
 Run from this directory:
 
-```powershell
-npm.cmd ci --ignore-scripts --no-audit --no-fund
-npm.cmd run dev -- --hostname 127.0.0.1
+```bash
+npm ci --ignore-scripts --no-audit --no-fund
+npm run dev -- --hostname 127.0.0.1
 ```
 
 The versioned `content/generated/` snapshot is enough to develop and verify the UI. Do not regenerate it for UI-only changes. `generate:chapters` reads the local translated output configured in `../00_Config/novel_registry.json` when preparing a separately approved content update.
@@ -29,7 +29,7 @@ Chapter links keep their original route IDs even when the published title prints
 
 ## Validation
 
-`npm.cmd run generate:chapters` rejects chapters with:
+`npm run generate:chapters` rejects chapters with:
 
 - missing H1 title
 - empty or too-short content
@@ -52,7 +52,7 @@ No API keys or provider credentials are required for the reader web.
 
 If the repository is a monorepo, make sure Vercel points to `MoonRead`, not a novel folder.
 
-Vercel does not need access to novel `05_Output` folders. Commit `content/generated/` after running `npm.cmd run generate:chapters` locally, then Vercel builds from that generated reader content.
+Vercel does not need access to novel `05_Output` folders. Commit `content/generated/` after running `npm run generate:chapters` locally, then Vercel builds from that generated reader content.
 
 ## GitHub
 
@@ -68,26 +68,26 @@ Do not commit:
 
 ## Updating Chapters
 
-After another translation run updates `05_Output`, regenerate and rebuild:
+After another translation run updates `05_Output`, regenerate and rebuild as below. To publish a chapter range, use `npm run publish:verify` as described in [the publish guide](../.agents/skills/novel-verify/references/features/moonread-publish.md).
 
-```powershell
-npm.cmd run generate:chapters
-npm.cmd run build
+```bash
+npm run generate:chapters
+npm run build
 ```
 
 Then commit the changed `MoonRead/content/generated/` files and push to GitHub. Vercel will deploy from GitHub after the push.
 
 ## Verification
 
-```powershell
-npm.cmd run lint
-npm.cmd audit --omit=dev
-npx.cmd playwright install chromium
-npm.cmd run build
-npm.cmd run test:reader
-npm.cmd run smoke
+```bash
+npm run lint
+npm audit --omit=dev
+npx playwright install chromium
+npm run build
+npm run test:reader
+npm run smoke
 ```
 
 `test:reader` and `smoke` use temporary local Next.js servers and fresh Playwright Chromium contexts, with no signed-in browser profile. `smoke` writes screenshots and a JSON result; set `MOONREAD_SMOKE_OUTPUT_DIR` to a task-owned directory outside the checkout.
 
-For cross-engine checks install the Playwright engine (`npx.cmd playwright install firefox webkit`) and set `MOONREAD_BROWSER` to `firefox` or `webkit` for `test:reader`. These are engine checks, not physical-device tests.
+For cross-engine checks install the Playwright engine (`npx playwright install firefox webkit`) and set `MOONREAD_BROWSER` to `firefox` or `webkit` for `test:reader`. These are engine checks, not physical-device tests.

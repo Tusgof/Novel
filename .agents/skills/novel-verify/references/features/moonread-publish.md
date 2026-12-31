@@ -32,7 +32,7 @@ rebuilt. Other books retain their existing manifest/chapter bytes, are labeled
   precedence, scoped preservation, bad selected content and invalid scope/range.
 - For persisted-state bugs, build first, then run `npm run test:reader`: it seeds
   saved progress/settings and checks hydration, restoration, TOC numbers and dialog
-  keyboard/focus behaviour. Use `python scripts/verify.py --reader` from the root
+  keyboard/focus behaviour. Use `python3 scripts/verify.py --reader` from the root
   with Chromium installed. The default CI does not run this browser suite.
 - Published chapters in two books use `/gacha/61` and `/investing/61` style URLs.
   Existing `/books/<slug>/read/ch061` links permanently redirect, retaining reading

@@ -72,7 +72,7 @@ Every envelope is a JSON object with `protocol: "HERDR/1"`, a `phase` from `ACK`
 
 Paths are repository-relative exact paths. New files are listed by their file path. `ACK` additionally carries `ack: {"scope_echoed": true, "commands": 0, "files_read": 0, "edits": 0}`. `SMOKE` carries a `smoke` object with `cwd`, `branch`, `head`, exact `status`, and integer `edits: 0`. `START` carries `authorization: {"authorized": true}`. `RETURN` carries a `result` object with:
 
-For a translation order, the envelope must additionally declare the exact `run_id`, chapter/block range, allowed pipeline commands and stages, pinned provider configuration, provider/network authority, spend boundary, required gates, and stop conditions. OpenCode manages the connected Go credential; never read, print, copy, or log its value. A Go subscription is not authorization to top up or use pay-as-you-go Extra Usage. Confirm allowance and billing boundaries before a production order.
+For a translation order, the envelope must additionally declare the exact `run_id`, chapter range, allowed pipeline commands, pinned provider configuration, provider/network authority, spend boundary, required gates, and stop conditions. OpenCode manages the connected Go credential; never read, print, copy, or log its value. A Go subscription is not authorization to top up or use pay-as-you-go Extra Usage. Confirm allowance and billing boundaries before a production order.
 
 - `status`: `complete` or `blocked`
 - `local_hashes`: one or more labeled 40-character hexadecimal hashes
@@ -94,4 +94,4 @@ A timeout is not success: stop new work, preserve the last safe state, report th
 
 ## Independent verification
 
-After `RETURN`, the Inspector independently checks the order/nonce, base and local hashes, exact allowed-scope diff, unchanged dirty-WIP paths, targeted test results, ledger/artifact state, required quality gates, and the declared external-action truth. The Inspector confirms that provider, network, and translation actions stayed inside the explicit order and that no credential disclosure, publication, or deployment occurred. A worker's self-report is not acceptance; unresolved manual gates remain blockers.
+After `RETURN`, the Inspector independently checks the order/nonce, base and local hashes, exact allowed-scope diff, unchanged dirty-WIP paths, targeted test results, the run report (`04_Work/_lean_runs/<run-id>/lean_run_report.json`) and artifact state, required quality gates, and the declared external-action truth. The Inspector confirms that provider, network, and translation actions stayed inside the explicit order and that no credential disclosure, publication, or deployment occurred. A worker's self-report is not acceptance; unresolved manual gates remain blockers.

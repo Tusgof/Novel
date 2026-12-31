@@ -10,7 +10,14 @@ from tests.support import ROOT
 
 
 GUIDES = [ROOT / "README.md", ROOT / "docs/operator-guide.md", ROOT / "docs/architecture.md",
+          ROOT / "HERDR_WORKER_PROTOCOL.md", ROOT / "MoonRead/README.md",
+          ROOT / "00_Config/language_playbooks/chinese_to_thai.md",
           *sorted((ROOT / ".agents" / "skills").rglob("*.md"))]
+SKILLS = sorted((ROOT / ".agents" / "skills").rglob("*.md"))
+WINDOWS = ("powershell", "npm.cmd", "npx.cmd", "$env:")
+# What the old engine did and this one does not: stage-level reruns, a run ledger, report commands.
+OLD_ENGINE = ("report recovery-drill", "report provider-usage", "report glossary", "ledger",
+              "failed block", "--manual-action-mode", "All six configs", "earliest stage")
 # Commands, files and Windows forms that no longer exist in this repository.
 GONE = ("novel_pipeline", "inspect-block", "rerun-block", "scan-terms", "approve-terms", "test_translation.py",
         "novel_engine.cli", "NOVEL_OPERATOR_GUIDE", "ARCHITECTURE.md", "reader-web", "Recovery-Drill-Checklist",
@@ -43,6 +50,20 @@ class GuideTests(unittest.TestCase):
         missing = [(path.relative_to(ROOT).as_posix(), target) for path in GUIDES
                    for target in REPO_PATH.findall(text_of(path)) if not (ROOT / target).exists()]
         self.assertEqual(missing, [])
+
+    def test_skill_guides_do_not_describe_the_old_engine(self):
+        found = [(path.relative_to(ROOT).as_posix(), word) for path in SKILLS
+                 for word in OLD_ENGINE if word in text_of(path)]
+        self.assertEqual(found, [])
+
+    def test_batch_guide_names_the_title_command(self):
+        self.assertIn("translate-titles", text_of(
+            ROOT / ".agents/skills/novel-verify/references/features/translate-batch.md"))
+
+    def test_the_research_log_format_has_no_windows_commands(self):
+        # Its project-name example, novel_pipeline, is the name the existing logs use, so only these are checked.
+        text = text_of(ROOT / "RESEARCH_LOG_FORMAT.md")
+        self.assertEqual([word for word in WINDOWS if word in text], [])
 
     def test_the_operator_guide_covers_what_stops_a_run(self):
         text = text_of(ROOT / "docs/operator-guide.md")
