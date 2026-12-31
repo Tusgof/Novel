@@ -87,6 +87,7 @@ def translate_chapter_titles(*, config: AppConfig, chapter_ids: list[str], run_i
         title_path.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
     report_path = config.workspace.logs / "title_translation_last.json"
+    report_path.parent.mkdir(parents=True, exist_ok=True)
     report_path.write_text(
         json.dumps(
             {

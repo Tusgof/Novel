@@ -6,10 +6,10 @@
 
 **Drive it.**
 ```
-python -m novel_pipeline.cli --config "<Novel>/.system/config.yaml" preflight
-python -m novel_pipeline.cli --config "<Novel>/.system/config.yaml" lean-run --chapters ch211-ch215 --run-id <id> --dry-run
-python -m novel_pipeline.cli --config "<Novel>/.system/config.yaml" lean-run --chapters ch211-ch215 --run-id <id>
-python -m novel_pipeline.cli --config "<Novel>/.system/config.yaml" status --run-id <id>
+novel-pipeline --config "<Novel>/.system/config.yaml" preflight
+novel-pipeline --config "<Novel>/.system/config.yaml" lean-run --chapters ch211-ch215 --run-id <id> --dry-run
+novel-pipeline --config "<Novel>/.system/config.yaml" lean-run --chapters ch211-ch215 --run-id <id>
+novel-pipeline --config "<Novel>/.system/config.yaml" status --run-id <id>
 ```
 Add `--resume` to `lean-run` to reuse valid checkpoints after an interruption.
 

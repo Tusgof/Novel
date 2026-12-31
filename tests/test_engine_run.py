@@ -10,6 +10,7 @@ import io
 import json
 import os
 from pathlib import Path
+import pkgutil
 import re
 import shutil
 import tempfile
@@ -18,9 +19,10 @@ import unittest
 from unittest.mock import patch
 
 from novel_engine.config import load_app_config
+from novel_engine.glossary import load_glossary_index
 from novel_engine.providers.base import ProviderRunner
 from novel_engine.replay.engines import load_engine
-from novel_engine.run import batch
+from novel_engine.run import batch, checkpoints
 from novel_engine.run.chapter import (
     ChapterQualityError,
     _repair_refined_source_annotations,
@@ -33,9 +35,10 @@ from novel_engine.run.glossary_terms import harvest_candidates
 from novel_engine.run.routes import run_literal
 from novel_engine.types import ProviderResponse, RefinedDraft, TextBlock, WorkspacePaths
 from tests.replay_fixture import CHAPTERS, NOVEL_FOLDER, scripted_run, write_fixture_novel
-from tests.support import ROOT
+from tests.support import PinnedTestCase, ROOT, routed_models, setting_masks
 
 
+CHECKPOINT_HASH = "novel_engine.run.chapter.checkpoint_input_hash"  # where a run looks it up
 OHK_CONFIG = "One Hit Kill Swordmaster/.system/config.yaml"
 
 
@@ -66,6 +69,18 @@ class AssemblyTests(unittest.TestCase):
             "“" + title + "”\n\nการเสี่ยงเป็นเรื่องสำคัญ",
         ):
             self.assertEqual(assemble_chapter_markdown(body, title=title), f"# {title}\n\n{body}\n")
+
+
+class CheckpointTests(unittest.TestCase):
+    def test_lean_checkpoint_rejects_changed_dependency_hash(self):
+        path = Path(self.enterContext(tempfile.TemporaryDirectory())) / "checkpoint.json"
+        inputs = {"stage": "refinement", "source_hash": "source-v1", "glossary_hash": "glossary-v1",
+                  "prompt_hash": "prompt-v1", "dependencies": {"literal_hash": "literal-v1"}}
+        expected = checkpoints.checkpoint_input_hash(**inputs)
+        path.write_text(json.dumps({"input_hash": expected, "draft": {}}), encoding="utf-8")
+        self.assertIsNotNone(checkpoints.read_matching_checkpoint(path, expected))
+        changed = checkpoints.checkpoint_input_hash(**{**inputs, "glossary_hash": "glossary-v2"})
+        self.assertIsNone(checkpoints.read_matching_checkpoint(path, changed))
 
 
 def signature(text: str) -> str:
@@ -531,14 +546,11 @@ class ProductionRunTests(RunTestCase):
                 provider_work.assert_not_called()
 
 
-class BothEnginesTestCase(RunTestCase):
-    """Run the invented chapters through the old engine or the new one."""
-
-    maxDiff = None
+class FixtureRunTestCase(RunTestCase, PinnedTestCase):
+    """Run the invented chapters through the engine."""
 
     def setUp(self):
         super().setUp()
-        # The same path for both engines: checkpoint hashes and reports include it.
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve() / "ws"
         self.novel = self.root / NOVEL_FOLDER
 
@@ -547,91 +559,123 @@ class BothEnginesTestCase(RunTestCase):
             shutil.rmtree(self.root)
         write_fixture_novel(self.root)
 
-    def _run_engine(self, engine_name: str, *options: str, harvest: str = "[]") -> int:
-        engine = load_engine(engine_name)
+    def _run_engine(self, *options: str, harvest: str = "[]") -> int:
+        engine = load_engine("novel_engine")
         with patch.dict(os.environ), patch.object(engine.runner_cls, "run", scripted_run(engine, harvest=harvest)):
             return engine.main(["--config", str(self.novel / ".system/config.yaml"), "--chapters", ",".join(CHAPTERS),
                                 "--run-id", "exp", *options])
 
+    def _config(self):
+        return load_app_config(ROOT / OHK_CONFIG)  # the workspace holds a copy of these settings
 
-class ErrorPathTests(BothEnginesTestCase):
-    """Reach the error branches of a production run; both engines must end the same way."""
+    def _masks(self) -> dict[str, str]:
+        return {**setting_masks(self._config()), str(self.root): "<ROOT>"}
 
-    def _production(self, engine_name: str, *options: str, harvest: str = "[]") -> dict:
+    def _check_models(self, report: dict) -> None:
+        """Check the models a report names against the novel's settings; the pinned report leaves them out."""
+        for chapter in report["chapters"]:
+            for stage, name in (("refinement", "refinement"), ("qa_judge", "qa")):
+                if metadata := chapter.get(f"{name}_metadata"):
+                    self.assertEqual(metadata["model"], routed_models(self._config(), stage)[metadata[f"{name}_route_index"]])
+
+
+class ErrorPathTests(FixtureRunTestCase):
+    """Reach the error branches of a production run; each must end as it did in the old engine."""
+
+    def _production(self, *options: str, harvest: str = "[]") -> dict:
         """Return the exit code and the report without what depends on the time of the run."""
-        code = self._run_engine(engine_name, *options, harvest=harvest)
+        code = self._run_engine(*options, harvest=harvest)
         report = json.loads((self.novel / "04_Work/_lean_runs/exp/lean_run_report.json").read_text(encoding="utf-8"))
         del report["started_at"], report["finished_at"], report["metrics"]["provider_seconds"]
         del report["sentinel"]  # its report files are named after the time
         for chapter in report["chapters"]:
             chapter.pop("sentinel", None)
+        self._check_models(report)
         return {"code": code, **report}
 
-    def _both(self, *, prepare=lambda: None, harvest: str = "[]") -> dict:
-        """Return the new engine's result after checking that the old one gives the same."""
-        results = []
-        for engine_name in ("novel_pipeline", "novel_engine"):
-            self._new_workspace()
-            prepare()
-            results.append(self._production(engine_name, harvest=harvest))
-        self.assertEqual(results[1], results[0])
-        return results[1]
+    def _fresh(self, *, prepare=lambda: None, harvest: str = "[]") -> dict:
+        self._new_workspace()
+        prepare()
+        return self._production(harvest=harvest)
 
     def test_a_missing_sentinel_blocks_the_run_and_promotes_nothing(self):
         script = self.root / "scripts/sentinel_quality_report.py"
-        result = self._both(prepare=script.unlink)
+        result = self._fresh(prepare=script.unlink)
         self.assertEqual((result["code"], result["status"]), (2, "blocked"))
         self.assertEqual(result["error"], f"ProductionGateError: Shared Sentinel is missing: {script}")
         self.assertEqual([chapter["status"] for chapter in result["chapters"]], ["staged", "quarantined"])
         self.assertEqual(result["promoted_outputs"], [])
         self.assertFalse((self.novel / "05_Output").exists())
+        self.assert_pinned([("result", result)], self._masks())
 
     def test_text_that_fails_the_formatting_check_is_quarantined(self):
         with patch.dict(CHAPTERS["ch001"], thai=CHAPTERS["ch001"]["thai"] + "\n\nClaude"):
-            result = self._both()
+            result = self._fresh()
         self.assertEqual((result["code"], result["status"]), (0, "partial"))
         self.assertEqual(result["quarantined_chapters"][0], {
             "chapter_id": "ch001",
             "error": "ChapterQualityError: Lean formatting validation failed for ch001: provider/meta marker: claude"})
         self.assertEqual(result["promoted_outputs"], [])
         self.assertFalse((self.novel / "04_Work/_lean_runs/exp/_staged_output/ch001").exists())
+        self.assert_pinned([("result", result)], self._masks())
+
+    def test_a_missing_title_sidecar_blocks_the_run_before_any_provider_call(self):
+        """Named source titles must be ready before any translation provider call."""
+        self._new_workspace()
+        (self.novel / "04_Work/ch001/title.json").unlink()
+        answer = scripted_run(load_engine("novel_engine"))
+        calls = []
+
+        def record(runner, request, **kwargs):
+            calls.append(request.stage)
+            return answer(runner, request, **kwargs)
+
+        with patch.object(ProviderRunner, "run", record):
+            code = batch.main(["--config", str(self.novel / ".system/config.yaml"), "--chapters", "ch001",
+                               "--run-id", "exp"])
+
+        report = json.loads((self.novel / "04_Work/_lean_runs/exp/lean_run_report.json").read_text(encoding="utf-8"))
+        self.assertEqual((code, report["status"]), (2, "blocked"))
+        self.assertTrue(report["error"].startswith("RuntimeError: Missing Thai title sidecar for ch001"), report["error"])
+        self.assertEqual(calls, [])
 
     def test_a_malformed_term_harvest_answer_blocks_the_run(self):
+        cases = []
         for harvest, error in (("{}", "ValueError: term_harvest must return a JSON array"),
                                ("no terms", "JSONDecodeError: Expecting value: line 1 column 1 (char 0)")):
             with self.subTest(harvest):
-                result = self._both(harvest=harvest)
+                result = self._fresh(harvest=harvest)
+                cases.append((harvest, result))
                 self.assertEqual((result["code"], result["status"], result["error"]), (2, "blocked", error))
                 self.assertEqual((result["chapters"], result["promoted_outputs"]), ([], []))
         # Items that name no usable term are left out and the run goes on.
-        result = self._both(harvest=json.dumps(["x", {"original_term": "lantern"}, {"original_term": "absent",
+        result = self._fresh(harvest=json.dumps(["x", {"original_term": "lantern"}, {"original_term": "absent",
                                                                                  "observed_thai": "โคม"}]))
         self.assertEqual((result["code"], result["chapters"][0]["glossary_proposed_count"]), (0, 0))
+        self.assert_pinned([*cases, ("unusable items", result)], self._masks())
 
     def test_an_unreadable_checkpoint_is_made_again(self):
         stages = {"literal_checkpoint.json": "literal_translation", "refined_checkpoint.json": "refinement",
                   "qa_checkpoint.json": "qa_judge", "formatted_checkpoint.json": "formatting",
                   "glossary_review.json": "term_harvest"}
         checkpoints = self.novel / "04_Work/_lean_runs/exp/ch001"
-        resumed = {}
-        for engine_name in ("novel_pipeline", "novel_engine"):
-            self._new_workspace()
-            self._production(engine_name)
-            for name, stage in stages.items():
-                before = (checkpoints / name).read_bytes()
-                (checkpoints / name).write_text("{", encoding="utf-8")
-                result = self._production(engine_name, "--resume")
-                resumed[engine_name, name] = result
-                with self.subTest(engine=engine_name, damaged=name):
-                    self.assertEqual(result["chapters"][0]["reused_stages"],
-                                     [other for other in stages.values() if other != stage])
-                    self.assertEqual((checkpoints / name).read_bytes(), before)
-        for name in stages:
-            self.assertEqual(resumed["novel_engine", name], resumed["novel_pipeline", name])
+        self._new_workspace()
+        self._production()
+        cases = []
+        for name, stage in stages.items():
+            before = (checkpoints / name).read_bytes()
+            (checkpoints / name).write_text("{", encoding="utf-8")
+            result = self._production("--resume")
+            cases.append((name, result))
+            with self.subTest(damaged=name):
+                self.assertEqual(result["chapters"][0]["reused_stages"],
+                                 [other for other in stages.values() if other != stage])
+                self.assertEqual((checkpoints / name).read_bytes(), before)
+        self.assert_pinned(cases, self._masks())
 
 
-class ExperimentModeTests(BothEnginesTestCase):
-    def _run(self, engine_name: str) -> tuple[dict, dict[str, bytes]]:
+class ExperimentModeTests(FixtureRunTestCase):
+    def _run(self) -> tuple[dict, dict[str, str]]:
         """Return the report without its times and the other files outside the trace."""
         self._new_workspace()
         experiment = self.novel / "04_Work/exp"
@@ -639,28 +683,57 @@ class ExperimentModeTests(BothEnginesTestCase):
             {"original_term": "lantern", "observed_thai": "โคม", "confidence": "high", "evidence": "lit a lantern"},
             {"original_term": "river", "observed_thai": "แม่น้ำ", "confidence": "low"},
         ], ensure_ascii=False)
-        code = self._run_engine(engine_name, "--mode", "experiment", "--output-dir", str(experiment),
+        code = self._run_engine("--mode", "experiment", "--output-dir", str(experiment),
                                 "--trace-dir", str(experiment / "trace"), harvest=harvest)
         self.assertEqual(code, 2)  # the second chapter fails QA, which stops an experiment
         self.assertFalse((self.novel / "05_Output").exists())
         # Trace files are named by time and a random ID and hold times, so they never compare equal;
         # the report's metrics count the calls they record.
-        files = {path.relative_to(experiment).as_posix(): path.read_bytes()
+        files = {path.relative_to(experiment).as_posix(): path.read_bytes().decode("utf-8")
                  for path in experiment.rglob("*") if path.is_file() and "trace" not in path.parts}
         report = json.loads(files.pop("lean_run_report.json"))
         del report["started_at"], report["finished_at"], report["metrics"]["provider_seconds"]
+        self._check_models(report)
         return report, files
 
+    def _digest_names(self, files: dict[str, str]) -> dict[str, str]:
+        """Name the digests that follow the novel's settings or the workspace path, worked out apart from the run."""
+        config = load_app_config(self.novel / Path(OHK_CONFIG).relative_to(NOVEL_FOLDER))
+        glossary = [entry.to_dict() for entry in load_glossary_index(self.novel / "01_Glossary").values()]
+        promoted = json.loads(files["experiment_glossary_approved.json"])
+        return {
+            checkpoints.pipeline_prompt_digest(config): "<HASH of prompts and settings>",
+            checkpoints.digest(glossary): "<HASH of the glossary>",
+            checkpoints.digest([*glossary, *promoted]): "<HASH of the glossary with the promoted term>",
+            **{checkpoints.digest(json.loads(files[f"{chapter_id}/refined_checkpoint.json"])["draft"]):
+               f"<HASH of refined {chapter_id}>" for chapter_id in CHAPTERS},
+        }
+
     def test_experiment_mode_writes_the_same_report_as_the_old_engine(self):
-        old_report, old_files = self._run("novel_pipeline")
-        new_report, new_files = self._run("novel_engine")
-        self.assertEqual(new_report, old_report)
-        self.assertEqual(new_files, old_files)  # the chapter, its checkpoints and the glossary artifacts
-        self.assertEqual((new_report["status"], new_report["error"][:20]), ("blocked", "ChapterQualityError:"))
-        self.assertEqual(new_report["experiment_glossary_promoted_terms"], ["lantern"])
-        self.assertEqual(new_report["metrics"]["calls_by_stage"],
+        hashed = []  # (what a stage's input hash was made from, the hash)
+        make_hash = pkgutil.resolve_name(CHECKPOINT_HASH)
+
+        def record_hash(**inputs):
+            hashed.append((inputs, make_hash(**inputs)))
+            return hashed[-1][1]
+
+        with patch(CHECKPOINT_HASH, record_hash):
+            report, files = self._run()
+        self.assertEqual((report["status"], report["error"][:20]), ("blocked", "ChapterQualityError:"))
+        self.assertEqual(report["experiment_glossary_promoted_terms"], ["lantern"])
+        self.assertEqual(report["metrics"]["calls_by_stage"],
                          {"literal_translation": 2, "refinement": 2, "qa_judge": 3, "term_harvest": 1})  # a FAIL asks twice
-        self.assertIn("ch001/ch001.md", new_files)
+        self.assertIn("ch001/ch001.md", files)
+        # The input hashes cover the novel's settings: pin what each is made from, and the files without them.
+        hashes = [found for text in files.values() for found in re.findall(r'"input_hash": "([0-9a-f]{64})"', text)]
+        self.assertCountEqual(hashes, [input_hash for _, input_hash in hashed])
+        self.assertEqual(len(hashes), 8)
+        self.assertEqual(len(set(hashes)), 8)  # no two checkpoints have the same inputs
+        self.assertEqual(self._run(), (report, files))  # the same inputs give the same hashes
+        names = self._digest_names(files)
+        self.assertEqual(len(names), 5)
+        self.assert_pinned([("report", report), *files.items(), ("hash inputs", [inputs for inputs, _ in hashed])],
+                           {**self._masks(), **names, **dict.fromkeys(hashes, "<INPUT HASH>")})
 
 
 if __name__ == "__main__":

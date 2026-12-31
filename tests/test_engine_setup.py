@@ -19,9 +19,7 @@ from novel_engine.types import (
     AppConfig, BatchDefaults, ChunkingPolicy, ProviderSpec, ResearchProfile, SourceConfig, StageRouting, StyleProfile,
     WorkspacePaths,
 )
-from novel_pipeline import preflight as old_preflight
-from novel_pipeline.config import load_app_config as old_load
-from tests.support import CONFIGS, ROOT, tree_digest
+from tests.support import CONFIGS, ROOT, PinnedTestCase, tree_digest
 
 
 GIT_ANSWERS = {
@@ -142,12 +140,11 @@ class SourceStateReadinessTests(unittest.TestCase):
             self.assertEqual(warnings, [])
 
 
-class PreflightTests(unittest.TestCase):
+class PreflightTests(PinnedTestCase):
     def setUp(self):
-        for module in (old_preflight, new_preflight):  # the real one starts git
-            patcher = patch.object(module, "_git_capture", fake_git)
-            patcher.start()
-            self.addCleanup(patcher.stop)
+        patcher = patch.object(new_preflight, "_git_capture", fake_git)  # the real one starts git
+        patcher.start()
+        self.addCleanup(patcher.stop)
 
     def test_preflight_blocks_missing_opencode_without_calling_a_model(self):
         config = load_app_config(ROOT / "Deep Sea Embers/.system/config.yaml")
@@ -201,12 +198,34 @@ class PreflightTests(unittest.TestCase):
         ])
 
     def test_preflight_summary_matches_the_old_engine(self):
+        cases, masks = [], {}
         for installed in (True, False):
             with patch("shutil.which", side_effect=lambda name: f"/fake/{name}" if installed or name == "git" else None):
                 for relative in CONFIGS[:2]:
                     with self.subTest(novel=relative, installed=installed):
-                        self.assertEqual(new_preflight.build_preflight_summary(load_app_config(ROOT / relative)),
-                                         old_preflight.build_preflight_summary(old_load(ROOT / relative)))
+                        config = load_app_config(ROOT / relative)
+                        summary = new_preflight.build_preflight_summary(config)
+                        self.assertEqual(new_preflight.build_preflight_summary(config), summary)
+                        self.assertEqual("OpenCode CLI not found in PATH; the Go shim cannot run." in summary["blocking_reasons"],
+                                         not installed)
+                        self.assertEqual({item["provider"]: item["command"] for item in summary["providers"]},
+                                         {name: [*spec.executable, *spec.extra_args] for name, spec in config.providers.items()
+                                          if name in {item["provider"] for item in summary["providers"]}})
+                        self.assertEqual((summary["workspace_root"], summary["config_path"], summary["research_readiness"]),
+                                         (str(config.workspace.root), str(config.config_path),
+                                          config.research_readiness_summary()))
+                        # The rest follows the novel's settings and the folders and sources on this machine.
+                        cases.append((f"{relative.split('/')[0]}, installed: {installed}",
+                                      {"fields": sorted(summary), "git": summary["git"]}))
+                # A whole summary needs a novel that is the same everywhere.
+                for status in ("active", "drafted"):
+                    root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+                    masks[str(root)] = "<ROOT>"
+                    config = preflight_config(root, executable="gemini", research={
+                        "status": status, "last_reviewed_at": "2026-05-10", "reviewed_by": "tester"})
+                    cases.append((f"invented novel, research: {status}, installed: {installed}",
+                                  new_preflight.build_preflight_summary(config)))
+        self.assert_pinned(cases, masks)
 
 
 class NewNovelSetupTests(unittest.TestCase):
@@ -275,6 +294,158 @@ class NewNovelSetupTests(unittest.TestCase):
                 self.assertTrue(expected)
                 self.assertNotEqual(expected, tree_digest(ROOT / "Deep Sea Embers" / folder))
                 self.assertEqual(tree_digest(target / folder), expected)
+
+
+class InventedTemplateSetupTests(unittest.TestCase):
+    """Start a new novel from the settings of an invented one; these tests existed for the old engine."""
+
+    def setUp(self):
+        self.base = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        self.source_root = self.base / "source-workspace"
+
+    def template(self, *, style_profiles: str, providers: str) -> AppConfig:
+        system = self.source_root / ".system"
+        system.mkdir(parents=True)
+        (system / "config.yaml").write_text(
+            """novel_id: template-workspace
+vault_root: .
+source_language: zh
+default_batch_size: 10
+chapter_unit: chapters
+default_style_profile: default
+chunking:
+  chinese_character_limit: 600
+  non_chinese_word_limit: 5000
+source:
+  adapter: piaotia
+  toc_url: https://example.com/template
+  delay_seconds: 1.0
+  encoding: gbk
+""",
+            encoding="utf-8",
+        )
+        (system / "style_profiles.yaml").write_text(style_profiles, encoding="utf-8")
+        (system / "providers.yaml").write_text(providers, encoding="utf-8")
+        return load_app_config(system / "config.yaml")
+
+    def test_initialize_novel_project_scaffolds_expected_files_and_rewrites_codex_cd(self):
+        """init-novel scaffold creates an isolated project without code edits."""
+        config = self.template(
+            style_profiles="""default:
+  name: default
+  description: default style
+""",
+            providers=f"""literal_translation:
+  provider: gemini
+  model: pro
+providers:
+  gemini:
+    executable: gemini
+  codex:
+    executable:
+      - codex
+      - exec
+    prompt_flag: "-"
+    prompt_position: positional
+    prompt_transport: stdin
+    model_flag: -m
+    model_position: before_prompt
+    extra_args:
+      - --skip-git-repo-check
+      - --cd
+      - {self.source_root}
+      - --sandbox
+      - read-only
+""",
+        )
+        target_root = self.base / "target-workspace"
+
+        result = initialize_novel_project(
+            template_config=config,
+            project_root=target_root,
+            title="Second Novel",
+            source_url="https://example.com/second/toc",
+            novel_id="second-novel",
+            aliases=["Second Alt"],
+            source_language="zh",
+            target_language="th",
+            genre="dark fantasy",
+            adapter="piaotia",
+            style_profile="default",
+        )
+
+        self.assertEqual(result["project_root"], target_root.resolve())
+        for name in ("NOVEL_PROFILE.yaml", "RESEARCH_PROFILE.yaml", ".system/config.yaml", ".system/providers.yaml",
+                     "prompts/literal_translation.md", "00_Templates/Term-Template.md",
+                     "00_Templates/Research-Profile.yaml"):
+            with self.subTest(name):
+                self.assertTrue((target_root / name).exists())
+
+        profile_payload = yaml.safe_load((target_root / "NOVEL_PROFILE.yaml").read_text(encoding="utf-8"))
+        self.assertEqual(profile_payload["novel_id"], "second-novel")
+        self.assertEqual(profile_payload["title"], "Second Novel")
+        self.assertEqual(profile_payload["aliases"], ["Second Alt"])
+        self.assertEqual(profile_payload["source"]["toc_url"], "https://example.com/second/toc")
+        self.assertEqual(profile_payload["research"]["profile_path"], "RESEARCH_PROFILE.yaml")
+
+        research_payload = yaml.safe_load((target_root / "RESEARCH_PROFILE.yaml").read_text(encoding="utf-8"))
+        self.assertEqual(research_payload["title"], "Second Novel")
+        self.assertEqual(research_payload["aliases"], ["Second Alt"])
+        self.assertEqual(research_payload["source_url"], "https://example.com/second/toc")
+        self.assertEqual(research_payload["status"], "pending")
+        self.assertEqual(research_payload["last_reviewed_at"], "")
+        self.assertEqual(research_payload["reviewed_by"], "")
+
+        providers_payload = yaml.safe_load((target_root / ".system/providers.yaml").read_text(encoding="utf-8"))
+        extra_args = providers_payload["providers"]["codex"]["extra_args"]
+        self.assertIn(str(target_root.resolve()), extra_args)
+        self.assertNotIn(str(self.source_root.resolve()), extra_args)
+
+        generated_config = load_app_config(target_root / ".system/config.yaml")
+        self.assertEqual(generated_config.novel_id, "second-novel")
+        self.assertEqual(generated_config.workspace.root, target_root.resolve())
+
+    def test_initialize_novel_project_selects_style_profile_from_genre_or_default(self):
+        """init-novel resolves explicit style, genre presets, and default fallback in that order."""
+        config = self.template(
+            style_profiles="""default:
+  name: standard-thai-novel
+  description: Neutral polished Thai prose.
+  genre_label: general fiction
+dark_fantasy:
+  name: dark-fantasy-thai
+  description: Gloomy Thai prose.
+  genre_label: dark fantasy
+sci_fi:
+  name: sci-fi-thai
+  description: Clean Thai prose for science fiction.
+  genre_label: science fiction
+deep_sea_embers:
+  name: deep-sea-embers-thai
+  description: Nautical dark fantasy style for Deep Sea Embers.
+  genre_label: dark fantasy
+""",
+            providers="""refinement:
+  provider: gemini
+providers:
+  gemini:
+    executable: gemini
+""",
+        )
+
+        def selected(name: str, **options: str) -> tuple[str, str]:
+            """Return the style that a new project's settings and its profile name."""
+            target = self.base / f"{name}-project"
+            initialize_novel_project(
+                template_config=config, project_root=target, title=f"{name} Novel",
+                source_url=f"https://example.com/{name}/toc", adapter="piaotia", **options)
+            profile = yaml.safe_load((target / "NOVEL_PROFILE.yaml").read_text(encoding="utf-8"))
+            return load_app_config(target / ".system/config.yaml").default_style_profile, profile["style_profile"]
+
+        self.assertEqual(selected("genre", genre="Sci-Fi"), ("sci_fi", "sci_fi"))
+        self.assertEqual(selected("explicit", genre="Sci-Fi", style_profile="deep_sea_embers"),
+                         ("deep_sea_embers", "deep_sea_embers"))
+        self.assertEqual(selected("fallback", genre="Mystery"), ("default", "default"))
 
 
 if __name__ == "__main__":

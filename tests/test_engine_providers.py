@@ -20,21 +20,21 @@ from novel_engine.providers.base import (
 )
 from novel_engine.providers.trace import redact_secrets, write_provider_trace
 from novel_engine.types import ProviderRequest, ProviderResponse, ProviderSpec
-from novel_pipeline import types as old_types
-from novel_pipeline.providers import base as old_base
+from tests.support import PinnedTestCase
 
 
 def _response(**fields) -> ProviderResponse:
     return ProviderResponse(**{"provider": "test", "command": (), "stdout": "", **fields})
 
 
-class ProviderTests(unittest.TestCase):
+class ProviderTests(PinnedTestCase):
     def setUp(self):
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         self.tmp = Path(temporary.name).resolve()
 
     def test_new_and_old_build_the_same_command(self):
+        cases = []
         for transport, expected in (
             ("argv", ["tool", "--fast", "--extra", "-p", "สวัสดี", "--model", "m"]),
             ("stdin", ["tool", "--fast", "--extra", "-p", "--model", "m"]),
@@ -43,13 +43,13 @@ class ProviderTests(unittest.TestCase):
                 spec = {"name": "demo", "executable": ("tool",), "extra_args": ("--fast",),
                         "prompt_transport": transport}
                 request = {"prompt": "สวัสดี", "model": "m", "extra_args": ("--extra",)}
-                new = new_base.ProviderRunner(ProviderSpec(**spec)).build_command(ProviderRequest(**request))
-                old = old_base.ProviderRunner(old_types.ProviderSpec(**spec)).build_command(
-                    old_types.ProviderRequest(**request))
-                self.assertEqual(new, old)
-                self.assertEqual(new, expected)
+                command = new_base.ProviderRunner(ProviderSpec(**spec)).build_command(ProviderRequest(**request))
+                cases.append((transport, command))
+                self.assertEqual(command, expected)
+        self.assert_pinned(cases)
 
     def test_new_and_old_classify_responses_the_same(self):
+        cases = []
         for fields, expected in (
             ({"stdout": ""}, "empty_stdout"),
             ({"stdout": "", "returncode": 1}, "nonzero_exit"),
@@ -57,11 +57,10 @@ class ProviderTests(unittest.TestCase):
             ({"stdout": "ข้อความไทย"}, ""),
         ):
             with self.subTest(fields=fields):
-                values = {"provider": "demo", "command": (), **fields}
-                new = new_base.classify_provider_response(ProviderResponse(**values))
-                old = old_base.classify_provider_response(old_types.ProviderResponse(**values))
-                self.assertEqual(new, old)
-                self.assertEqual(new, expected)
+                kind = new_base.classify_provider_response(ProviderResponse(provider="demo", command=(), **fields))
+                cases.append((json.dumps(fields, ensure_ascii=False), kind))
+                self.assertEqual(kind, expected)
+        self.assert_pinned(cases)
 
     def test_run_writes_a_v1_trace_record(self):
         spec = ProviderSpec(

@@ -12,6 +12,7 @@ import shutil
 from unittest.mock import patch
 
 from novel_engine.replay.engines import EngineHandle
+from novel_engine.replay.reference import write_json
 from tests.support import ROOT
 
 
@@ -65,6 +66,12 @@ def add_second_novel(fixture: FixtureRun) -> str:
     _write_json(fixture.data_root / "00_Config/novel_registry.json", {"novels": [
         {"slug": fixture.novel_id, "folder": fixture.novel_folder}, {"slug": novel_id, "folder": folder}]})
     return novel_id
+
+
+def mark_built_by(reference_dir: Path, engine_name: str) -> None:
+    """Make every entry of the reference set, one left aside included, say that the engine built it."""
+    for path in reference_dir.rglob("chapter.json"):
+        write_json(path, {**json.loads(path.read_text(encoding="utf-8")), "engine": engine_name})
 
 
 def scripted_run(engine: EngineHandle, *, truncated_stage: str | None = None, harvest: str = "[]"):

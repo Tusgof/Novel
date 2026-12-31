@@ -24,7 +24,7 @@ def _build_reference(args: argparse.Namespace, out_root: Path) -> int:
         summary = reference.build_reference(
             data_root=args.data_root, code_root=CODE_ROOT, out_root=out_root,
             tracked_at=args.tracked_at, novels=args.novel, replace=args.replace)
-    except reference.UnknownNovelError as exc:
+    except (reference.UnknownNovelError, reference.ForeignReferenceError) as exc:
         return _refuse(str(exc))
     unmet = reference.gate(summary)
     for key in ("replayable_chapters", "replayable_novels", "replayable_quarantined"):
@@ -49,7 +49,7 @@ def _crosscheck(args: argparse.Namespace, out_root: Path) -> int:
 def _compare(args: argparse.Namespace, out_root: Path) -> int:
     try:
         summary = compare.compare_candidate(
-            data_root=args.data_root, code_root=CODE_ROOT, out_root=out_root, engine_name=args.engine,
+            data_root=args.data_root, code_root=CODE_ROOT, out_root=out_root,
             allow_same_engine=args.allow_same_engine)
     except compare.SameEngineError as exc:
         return _refuse(f"{exc}; use --allow-same-engine to do it anyway", code=4)
@@ -92,11 +92,10 @@ def main(argv: list[str] | None = None) -> int:
 
     candidate = commands.add_parser(
         "compare", parents=[shared],
-        help="replay the reference set with another engine; exit code 4 unless every chapter matches")
-    candidate.add_argument("--engine", choices=("novel_engine", "novel_pipeline"), default="novel_engine")
+        help="replay the reference set with novel_engine; exit code 4 unless every chapter matches")
     candidate.add_argument(
         "--allow-same-engine", action="store_true",
-        help="compare even when this engine built the whole reference set, which proves nothing about another")
+        help="compare even when novel_engine built the whole reference set, which proves nothing about another")
     candidate.set_defaults(handler=_compare)
 
     args = parser.parse_args(argv)

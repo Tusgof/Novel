@@ -1,4 +1,4 @@
-"""Check that the new engine loads every novel's settings as the old one does."""
+"""Check that the engine loads every novel's settings."""
 
 from __future__ import annotations
 
@@ -9,10 +9,8 @@ import shutil
 import tempfile
 import unittest
 
-from novel_engine import config as new_config
 from novel_engine.config import ConfigError, load_app_config, resolve_provider_command
 from novel_engine.types import ProviderSpec, StageRouting
-from novel_pipeline import config as old_config
 from tests.support import CONFIGS, ROOT
 
 
@@ -113,10 +111,20 @@ class ConfigTests(unittest.TestCase):
             self.assertEqual(provider.prompt_transport, "stdin")
             self.assertEqual(provider.working_dir, config.workspace.root)
 
-    def test_new_and_old_loaders_agree_for_every_registered_novel(self):
-        for relative in CONFIGS:
-            self.assertEqual(new_config.load_app_config(ROOT / relative).to_dict(),
-                             old_config.load_app_config(ROOT / relative).to_dict(), relative)
+    def test_every_registered_novel_loads_and_its_helpers_exist(self):
+        registry = json.loads((ROOT / "00_Config/novel_registry.json").read_text(encoding="utf-8"))
+        folders = [novel["folder"] for novel in registry["novels"]]
+        self.assertLessEqual({relative.split("/")[0] for relative in CONFIGS}, set(folders))
+        for novel in registry["novels"]:
+            with self.subTest(novel=novel["slug"]):
+                config = load_app_config(ROOT / novel["folder"] / ".system/config.yaml")
+                self.assertEqual((config.novel_id, config.workspace.root), (novel["slug"], ROOT / novel["folder"]))
+                self.assertTrue(config.to_dict()["providers"])
+                helpers = [token for provider in config.providers.values()
+                           for token in provider.executable if token.lower().endswith(".py")]
+                self.assertTrue(helpers)
+                for helper in helpers:
+                    self.assertTrue(Path(helper).is_file(), helper)
 
     def test_novel_under_novels_folder_resolves_shared_helper(self):
         novel = ROOT / "One Hit Kill Swordmaster"
@@ -201,6 +209,232 @@ class ConfigTests(unittest.TestCase):
         self.assertEqual(ProviderSpec.from_mapping("gemini", {}).max_command_chars, 24000)
         with self.assertRaisesRegex(ValueError, "max_command_chars must be >= 1000"):
             ProviderSpec.from_mapping("gemini", {"max_command_chars": 500})
+
+    def test_config_refinement_fallback_chain_order(self):
+        config = load_app_config(ROOT / "Deep Sea Embers/.system/config.yaml")
+        routes = config.fallback_routes_for_stage("refinement")
+        self.assertEqual([(spec.name, model) for spec, model in routes], [
+            ("opencode_go", "opencode-go/claude-haiku-5-5#high"),
+        ])
+
+    def test_production_provider_routing_uses_go_and_local_lean_formatting(self):
+        """Active routes use the two approved Go models."""
+        term_routing = load_app_config(ROOT / "Deep Sea Embers/.system/config.yaml").stage_routing_for("term_extraction")
+        self.assertIsInstance(term_routing.max_calls_per_scan, int)
+        self.assertGreater(term_routing.max_calls_per_scan, 0)
+        self.assertIsNotNone(term_routing.timeout_seconds)
+        self.assertGreaterEqual(term_routing.timeout_seconds, 30)
+
+        expected_models = {
+            "term_extraction": "opencode-go/claude-haiku-5-5#low",
+            "term_suggestion": "opencode-go/claude-haiku-5-5#medium",
+            "literal_translation": "opencode-go/claude-haiku-5-5#low",
+            "refinement": "opencode-go/deepseek-v4.1-flash#high",
+            "qa_judge": "opencode-go/deepseek-v4.1-flash#high",
+        }
+        for novel in ("Deep Sea Embers", "Horror Game Developers", "Infinite Regressor Stories",
+                      "One Hit Kill Swordmaster", "Re Zero Watching Him Die Again and Again", "Ten Day Ultimatum"):
+            with self.subTest(novel=novel):
+                config = load_app_config(ROOT / novel / ".system/config.yaml")
+                for stage, expected_model in expected_models.items():
+                    self.assertEqual(config.stage_routing_for(stage).model, expected_model)
+                    self.assertEqual(config.stage_routing_for(stage).provider, "opencode_go")
+                self.assertEqual([(spec.name, model) for spec, model in config.fallback_routes_for_stage("qa_judge")], [
+                    ("opencode_go", "opencode-go/claude-haiku-5-5#high"),
+                ])
+                self.assertEqual(config.provider_for_stage("qa_judge").prompt_transport, "stdin")
+
+
+class InventedNovelConfigTests(unittest.TestCase):
+    """Load the settings of an invented novel; these tests existed for the old engine."""
+
+    def load(self, *, research_profile: str | None = None, execution: str = ""):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        (root / ".system").mkdir()
+        (root / ".system/config.yaml").write_text(
+            f"""novel_id: research-novel
+vault_root: .
+source_language: zh
+default_batch_size: 10
+chapter_unit: chapters
+default_style_profile: default
+chunking:
+  chinese_character_limit: 600
+  non_chinese_word_limit: 5000
+{execution}source:
+  adapter: piaotia
+  toc_url: https://example.com/toc
+""",
+            encoding="utf-8",
+        )
+        (root / ".system/style_profiles.yaml").write_text(
+            """default:
+  name: default
+  description: default style
+""",
+            encoding="utf-8",
+        )
+        (root / ".system/providers.yaml").write_text(
+            """literal_translation:
+  provider: gemini
+providers:
+  gemini:
+    executable: gemini
+""",
+            encoding="utf-8",
+        )
+        if research_profile is not None:
+            (root / "RESEARCH_PROFILE.yaml").write_text(research_profile, encoding="utf-8")
+        return load_app_config(root / ".system/config.yaml")
+
+    def test_execution_policy_parses_conservative_concurrency_defaults(self):
+        """Concurrency limits can be configured without changing sequential default execution."""
+        execution = self.load(execution="""execution:
+  concurrency_enabled: false
+  stop_on_first_hard_failure: true
+  stop_on_provider_failure: true
+  stage_concurrency:
+    translating: 2
+    refining: 2
+    qa: 1
+    formatting: 2
+  artifact_cache:
+    mode: report_only
+    stages:
+      - title_translation
+      - term_suggestion
+      - translating
+  pre_qa_guardrail:
+    mode: report_only
+    dense_paragraph_warning_chars: 900
+  sentinel:
+    mode: blocking
+    fail_on: major
+""").execution
+        self.assertIs(execution.concurrency_enabled, False)
+        self.assertIs(execution.stop_on_first_hard_failure, True)
+        self.assertIs(execution.stop_on_provider_failure, True)
+        self.assertEqual(execution.stage_concurrency["translating"], 2)
+        self.assertEqual(execution.stage_concurrency["formatting"], 2)
+        self.assertEqual(execution.limit_for_stage("translating"), 1)
+        self.assertEqual(execution.limit_for_stage("formatting"), 1)
+        self.assertEqual(execution.artifact_cache_mode, "report_only")
+        self.assertEqual(execution.artifact_cache_stages, ("title_translation", "term_suggestion", "translating"))
+        self.assertIs(execution.cache_skips_runtime(), False)
+        self.assertEqual(execution.pre_qa_guardrail_mode, "report_only")
+        self.assertEqual(execution.pre_qa_dense_paragraph_warning_chars, 900)
+        self.assertIs(execution.pre_qa_blocks_runtime(), False)
+        self.assertEqual(execution.sentinel_mode, "blocking")
+        self.assertEqual(execution.sentinel_fail_on, "major")
+        self.assertIs(execution.sentinel_blocks_runtime(), True)
+
+    def test_research_profile_from_config_and_context_text(self):
+        """Research profile YAML loads from the workspace root and renders concise context text."""
+        config = self.load(research_profile="""schema_version: 1
+title: Deep Sea Embers
+aliases:
+  - 深海余烬
+source_url: https://example.com/original
+status: active
+synopsis: Nautical dark fantasy with a slow-burn mystery.
+tags:
+  - nautical dark fantasy
+  - mystery
+style_notes: Blend eerie maritime atmosphere with grounded reactions.
+reader_expectations: Expect slow-burn reveals and practical protagonist logic.
+review_summary: Reviews emphasize atmosphere, mystery, and immersive worldbuilding.
+terminology:
+  - ember
+  - abyss
+reference_links:
+  - https://example.com/review
+notes: Preserve ship names and source-linked canon.
+""")
+        self.assertIsNotNone(config.research_profile)
+        self.assertEqual(config.research_profile.title, "Deep Sea Embers")
+        self.assertEqual(config.research_profile.aliases, ("深海余烬",))
+        self.assertEqual(config.research_profile.source_url, "https://example.com/original")
+        self.assertEqual(config.research_profile.status, "active")
+        self.assertEqual(config.research_context_text(), (
+            "Title: Deep Sea Embers\n"
+            "Aliases: 深海余烬\n"
+            "Source URL: https://example.com/original\n"
+            "Synopsis: Nautical dark fantasy with a slow-burn mystery.\n"
+            "Tags: nautical dark fantasy, mystery\n"
+            "Style notes: Blend eerie maritime atmosphere with grounded reactions.\n"
+            "Reader expectations: Expect slow-burn reveals and practical protagonist logic.\n"
+            "Review summary: Reviews emphasize atmosphere, mystery, and immersive worldbuilding.\n"
+            "Terminology: ember, abyss\n"
+            "Notes: Preserve ship names and source-linked canon."
+        ))
+
+    def test_research_profile_missing_file_is_visible_but_not_blocking(self):
+        """Missing research profile remains readable for old projects but is not translation-ready."""
+        config = self.load()
+
+        self.assertIsNone(config.research_profile)
+        summary = config.research_readiness_summary()
+        self.assertEqual(summary["status"], "missing")
+        self.assertIs(summary["present"], False)
+        self.assertIs(summary["translation_ready"], False)
+        self.assertIs(summary["bounded_translation_ready"], False)
+        self.assertIs(summary["fetch_ready"], True)
+        self.assertIs(summary["glossary_scan_ready"], True)
+
+    def test_research_profile_config_loads_review_metadata(self):
+        """Review metadata is preserved when the research profile is loaded."""
+        config = self.load(research_profile="""schema_version: 1
+title: Deep Sea Embers
+source_url: https://example.com/toc
+status: active
+synopsis: Nautical dark fantasy with a slow-burn mystery.
+tags:
+  - nautical dark fantasy
+  - mystery
+style_notes: Blend eerie maritime atmosphere with grounded reactions.
+reader_expectations: Expect slow-burn reveals and practical protagonist logic.
+review_summary: Reviews emphasize atmosphere, mystery, and immersive worldbuilding.
+last_reviewed_at: 2026-04-29T00:00:00+07:00
+reviewed_by: Codex
+terminology:
+  - ember
+  - abyss
+reference_links:
+  - https://example.com/review
+""")
+
+        self.assertIsNotNone(config.research_profile)
+        self.assertEqual(config.research_profile.last_reviewed_at, "2026-04-29T00:00:00+07:00")
+        self.assertEqual(config.research_profile.reviewed_by, "Codex")
+        self.assertIs(config.research_readiness_summary()["translation_ready"], True)
+
+    def test_research_profile_source_url_mismatch_blocks_translation_readiness(self):
+        """A drafted profile anchored to a different source URL is not translation-ready."""
+        config = self.load(research_profile="""schema_version: 1
+title: Deep Sea Embers
+source_url: https://example.com/original
+status: drafted
+synopsis: Nautical dark fantasy with a slow-burn mystery.
+tags:
+  - nautical dark fantasy
+style_notes: Blend eerie maritime atmosphere with grounded reactions.
+""")
+
+        summary = config.research_readiness_summary()
+        self.assertEqual(summary["status"], "drafted")
+        self.assertIs(summary["bounded_translation_ready"], False)
+        self.assertIs(summary["translation_ready"], False)
+        self.assertTrue(any("source_url does not match" in item for item in summary["blocking_reasons"]))
+
+    def test_research_profile_invalid_status_rejected(self):
+        """Invalid research profile status is rejected by config loading."""
+        with self.assertRaises(ConfigError) as caught:
+            self.load(research_profile="""schema_version: 1
+title: Deep Sea Embers
+source_url: https://example.com/toc
+status: archived
+""")
+        self.assertIn("Invalid research profile", str(caught.exception))
 
 
 if __name__ == "__main__":

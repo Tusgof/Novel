@@ -19,7 +19,7 @@ class OutputPathTests(unittest.TestCase):
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         self.tmp = Path(temporary.name).resolve()
-        self.data_root = build_recorded_fixture(self.tmp / "data", load_engine("novel_pipeline")).data_root
+        self.data_root = build_recorded_fixture(self.tmp / "data", load_engine("novel_engine")).data_root
         subprocess.run(["git", "init", "--quiet", str(self.data_root)], check=True)
         self._ignore("**/04_Work/")
 
@@ -35,8 +35,9 @@ class OutputPathTests(unittest.TestCase):
 
     def _assert_accepted(self, *arguments):
         # The fixture is too small for the gate, which is what exit code 3 says.
-        self.assertEqual([self._run(command, *arguments)[0] for command in ("build-reference", "crosscheck", "compare")],
-                         [3, 0, 0])
+        # The comparison is of the engine with itself, which has to be allowed.
+        self.assertEqual([self._run(command, *options, *arguments)[0] for command, *options in (
+            ("build-reference",), ("crosscheck",), ("compare", "--allow-same-engine"))], [3, 0, 0])
 
     def _assert_refused(self, *arguments):
         before = snapshot(self.tmp)

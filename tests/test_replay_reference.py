@@ -19,7 +19,8 @@ from novel_engine.replay.engines import load_engine
 from novel_engine.replay.reference import build_reference, crosscheck, gate
 from novel_engine.replay.runs import discover_runs
 from novel_engine.replay.sandbox import build_sandbox
-from tests.replay_fixture import CHAPTERS, add_second_novel, build_recorded_fixture, write_glossary_term
+from tests.replay_fixture import (
+    CHAPTERS, add_second_novel, build_recorded_fixture, mark_built_by, write_glossary_term)
 from tests.support import ROOT, snapshot, tree_digest
 
 
@@ -28,7 +29,7 @@ class ReferenceTests(unittest.TestCase):
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         self.tmp = Path(temporary.name).resolve()
-        self.fixture = build_recorded_fixture(self.tmp / "data", load_engine("novel_pipeline"))
+        self.fixture = build_recorded_fixture(self.tmp / "data", load_engine("novel_engine"))
         self.data_root = self.fixture.data_root
         self.novel_root = self.data_root / self.fixture.novel_folder
         self.runs_dir = self.novel_root / "04_Work/_lean_runs"
@@ -119,7 +120,7 @@ class ReferenceTests(unittest.TestCase):
                 alone = self.tmp / "alone" / chapter_id
                 sandbox = build_sandbox(data_root=self.data_root, code_root=ROOT, novel_folder=self.fixture.novel_folder,
                                         chapter_ids=[chapter_id], dest=alone / "ws")
-                outcome = replay_chapter(engine=load_engine("novel_pipeline"), sandbox=sandbox,
+                outcome = replay_chapter(engine=load_engine("novel_engine"), sandbox=sandbox,
                                          trace_dir=self.run_dir / "trace", run_id=self.fixture.run_id,
                                          chapter_id=chapter_id, novel_id=self.fixture.novel_id, out_dir=alone / "out")
                 stored = json.loads((self.reference / chapter_id / "chapter.json").read_text(encoding="utf-8"))
@@ -540,6 +541,59 @@ class ReferenceTests(unittest.TestCase):
         self.assertEqual((code, printed.getvalue()), (2, ""))
         self.assertRegex(errors.getvalue(), r"\Aerror: [^\n]*another-novel[^\n]*\n\Z")
         self.assertEqual(snapshot(self.out), before)
+
+    def test_refuses_a_reference_set_built_by_another_engine(self):
+        self._build()
+        self._crosscheck()
+        whole = self.out / "reference"
+        built = tree_digest(whole)
+        mark_built_by(whole, "novel_pipeline")
+        self.assertNotEqual(tree_digest(whole), built)
+        shutil.rmtree(self.out / "work")
+
+        def only_one_is_foreign():
+            mark_built_by(whole, "novel_engine")
+            mark_built_by(self.reference / "ch002", "novel_pipeline")
+
+        def the_other_cannot_be_read():
+            (self.reference / "ch001/chapter.json").write_text("{", encoding="utf-8")
+
+        def it_lacks_a_field():  # no comparison can use it, but it is still not ours
+            path = self.reference / "ch002/chapter.json"
+            entry = json.loads(path.read_text(encoding="utf-8"))
+            del entry["served"]
+            path.write_text(json.dumps(entry), encoding="utf-8")
+
+        def it_was_left_aside():
+            mark_built_by(self.reference / "ch002", "novel_pipeline")
+            shutil.move(self.reference / "ch002", self.reference / ".replaced/ch002")
+
+        for case, change in {"every entry": lambda: None, "one entry": only_one_is_foreign,
+                             "beside an unreadable one": the_other_cannot_be_read,
+                             "an unusable entry": it_lacks_a_field, "left aside": it_was_left_aside}.items():
+            change()
+            before = tree_digest(self.out), snapshot(self.out)
+            for options in ({}, {"replace": True}, {"novels": []}):
+                with self.subTest(case, **options):
+                    with self.assertRaises(reference.ForeignReferenceError) as caught:
+                        self._build(**options)
+                    self.assertIn("novel_pipeline", str(caught.exception))
+                    self.assertIn("--out", str(caught.exception))
+                    self.assertEqual((tree_digest(self.out), snapshot(self.out)), before)
+                    self.assertFalse((self.out / "work").exists())
+
+    def test_command_reports_a_foreign_reference_without_a_traceback(self):
+        self._build()
+        mark_built_by(self.out / "reference", "novel_pipeline")
+        before = tree_digest(self.out), snapshot(self.out)
+        for options in ((), ("--replace",)):
+            printed, errors = io.StringIO(), io.StringIO()
+            with self.subTest(options), redirect_stdout(printed), redirect_stderr(errors):
+                code = main(["build-reference", "--data-root", str(self.data_root), *options])
+            self.assertEqual((code, printed.getvalue()), (2, ""))
+            self.assertRegex(errors.getvalue(), r"\Aerror: [^\n]*novel_pipeline[^\n]*--out[^\n]*\n\Z")
+            self.assertNotIn("Traceback", errors.getvalue())
+            self.assertEqual((tree_digest(self.out), snapshot(self.out)), before)
 
     def test_a_replayable_chapter_stores_exactly_its_inputs(self):
         original = reference.replay_chapter

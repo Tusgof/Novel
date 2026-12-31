@@ -4,7 +4,7 @@
 
 ## Runtime ปัจจุบัน: Lean
 
-คำสั่งทุกเรื่องเลือก `.system/config.yaml` ของเรื่องนั้นอย่างชัดเจน ใช้ runtime กลางที่ `Novel/novel_pipeline/` ไม่เรียก pipeline จากโฟลเดอร์ DSE
+คำสั่งทุกเรื่องเลือก `.system/config.yaml` ของเรื่องนั้นอย่างชัดเจน ใช้ runtime กลางที่ `Novel/novel_engine/` ไม่เรียก pipeline จากโฟลเดอร์ DSE
 
 ขั้นตอนกลาง: แทนคำที่อนุมัติแล้วในสำเนาต้นฉบับ -> แปล literal เป็น block -> รวมทั้งตอนและ refine ตาม voice ของเรื่อง -> QA เทียบต้นฉบับเดิม -> format แบบ local -> guardrails/Sentinel บน staging -> ส่งเข้า `05_Output`
 
@@ -32,8 +32,7 @@ registry คือขอบเขต reader ที่ตั้งใจไว้
 
 | งาน | โมเดลหลัก | Reasoning | เหตุผลในการเลือกเริ่มต้น |
 | --- | --- | --- | --- |
-| แปล literal / สแกนศัพท์ / เก็บศัพท์หลังจบตอน | Claude Haiku 5.5 | low | เน้นถ่ายทอดและดึงข้อมูลตรงตามข้อความ |
-| เสนอคำแปลศัพท์ | Claude Haiku 5.5 | medium | ต้องแยกความหมายและบริบทก่อนเสนอ |
+| แปล literal / เก็บศัพท์หลังจบตอน | Claude Haiku 5.5 | low | เน้นถ่ายทอดและดึงข้อมูลตรงตามข้อความ |
 | Refine / QA | DeepSeek V4.1 Flash | high | เทียบความหมาย ความครบถ้วน และความต่อเนื่องทั้งตอน |
 | Worker รันและซ่อม pipeline | DeepSeek V4.1 Flash | high | วิเคราะห์หลักฐานและเลือกขั้นซ่อม; ใช้ max เฉพาะคำสั่งที่จำเป็น |
 | Format / fetch | local / source adapter | ไม่ใช้โมเดล | คงพฤติกรรม Lean เดิม |

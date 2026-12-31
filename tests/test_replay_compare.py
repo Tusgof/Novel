@@ -19,7 +19,8 @@ from novel_engine.replay.compare import COMPARED_KEYS, compare_candidate
 from novel_engine.replay.engines import load_engine
 from novel_engine.replay.reference import build_reference
 from novel_engine.run import chapter
-from tests.replay_fixture import CHAPTERS, add_second_novel, build_recorded_fixture, write_glossary_term
+from tests.replay_fixture import (
+    CHAPTERS, add_second_novel, build_recorded_fixture, mark_built_by, write_glossary_term)
 from tests.support import ROOT, snapshot, tree_digest
 
 
@@ -29,13 +30,14 @@ class CompareTests(unittest.TestCase):
         self.addCleanup(temporary.cleanup)
         self.tmp = Path(temporary.name).resolve()
         self.out = self.tmp / "out"
-        self.fixture = build_recorded_fixture(self.tmp / "data", load_engine("novel_pipeline"))
+        self.fixture = build_recorded_fixture(self.tmp / "data", load_engine("novel_engine"))
         self.data_root = self.fixture.data_root
         self.novel_root = self.data_root / self.fixture.novel_folder
         self.run_dir = self.novel_root / "04_Work/_lean_runs" / self.fixture.run_id
         self.reference = self.out / "reference" / self.fixture.novel_id / self.fixture.run_id
         self.candidate = self.out / "candidate" / self.fixture.novel_id / self.fixture.run_id
         self._build()
+        mark_built_by(self.out / "reference", "novel_pipeline")  # the set this command exists for
 
     def _build(self, tracked_at="worktree", novels=None, replace=False):
         summary = build_reference(
@@ -47,9 +49,9 @@ class CompareTests(unittest.TestCase):
             for path in (self.out / "reference").rglob("chapter.json"))
         return summary
 
-    def _compare(self, *, expected=None):
+    def _compare(self, *, expected=None, **options):
         """Compare, and check what must hold for every comparison."""
-        summary = compare_candidate(data_root=self.data_root, code_root=ROOT, out_root=self.out)
+        summary = compare_candidate(data_root=self.data_root, code_root=ROOT, out_root=self.out, **options)
         self.assertEqual(summary["compared"], self.replayable_on_disk if expected is None else expected)
         self.assertEqual(summary["matched"] + len(summary["mismatches"]), summary["compared"])
         self.assertEqual(json.loads((self.out / "candidate/summary.json").read_text(encoding="utf-8")), summary)
@@ -180,20 +182,22 @@ class CompareTests(unittest.TestCase):
                 self.assertEqual([item["keys"] for item in self._compare()["mismatches"]], [["not_in_summary"]] * 2)
 
     def test_a_build_limited_to_one_novel_keeps_the_comparison_complete(self):
+        mark_built_by(self.out / "reference", "novel_engine")  # or it could not be built again
         second = add_second_novel(self.fixture)
         self._build(novels=[second])
         self.assertEqual(self.replayable_on_disk, 4)
-        self.assertEqual(self._compare()["mismatches"], [])
+        self.assertEqual(self._compare(allow_same_engine=True)["mismatches"], [])
         self._build(novels=[self.fixture.novel_id], replace=True)
-        self.assertEqual((self.replayable_on_disk, self._compare()["mismatches"]), (4, []))
+        self.assertEqual((self.replayable_on_disk, self._compare(allow_same_engine=True)["mismatches"]), (4, []))
 
     def test_a_glossary_edited_after_the_build_changes_nothing(self):
+        mark_built_by(self.out / "reference", "novel_engine")  # or it could not be built again
         before = tree_digest(self.reference), snapshot(self.reference)
         write_glossary_term(self.novel_root / "01_Glossary", "lantern", "โคมไฟ")  # changes the prompts of ch001
-        self.assertEqual(self._compare()["matched"], 2)
+        self.assertEqual(self._compare(allow_same_engine=True)["matched"], 2)
         self._build()
         self.assertEqual((tree_digest(self.reference), snapshot(self.reference)), before)
-        self.assertEqual(self._compare()["matched"], 2)
+        self.assertEqual(self._compare(allow_same_engine=True)["matched"], 2)
 
     def test_the_novel_files_of_the_data_root_are_not_needed(self):
         for name in (".system", "01_Glossary", "03_Raw"):
@@ -365,18 +369,34 @@ class CompareTests(unittest.TestCase):
 
     def test_an_engine_is_not_compared_with_itself_unless_told_to(self):
         self.assertEqual(self._main()[0], 0)
+        mark_built_by(self.out / "reference", "novel_engine")
         errors = io.StringIO()
         with redirect_stderr(errors), patch.object(reference, "replay_chapter") as replay:
-            self.assertEqual(self._main("--engine", "novel_pipeline"), (4, ""))
+            self.assertEqual(self._main(), (4, ""))
         replay.assert_not_called()
-        self.assertRegex(errors.getvalue(), r"\Aerror: [^\n]*novel_pipeline[^\n]*--allow-same-engine[^\n]*\n\Z")
+        self.assertRegex(errors.getvalue(), r"\Aerror: [^\n]*novel_engine[^\n]*--allow-same-engine[^\n]*\n\Z")
         self.assertFalse((self.out / "candidate/summary.json").exists())  # not the verdict asked for
-        code, printed = self._main("--engine", "novel_pipeline", "--allow-same-engine")
+        code, printed = self._main("--allow-same-engine")
         self.assertEqual(code, 0)
-        self.assertIn("engine: novel_pipeline\nreference engines: novel_pipeline\n", printed)
+        self.assertIn("engine: novel_engine\nreference engines: novel_engine\n", printed)
         # A second engine in the reference set gives the comparison something to prove.
         self._edit_json(self.reference / "ch002/chapter.json", engine="another_engine")
-        self.assertEqual(self._main("--engine", "novel_pipeline")[0], 0)
+        self.assertEqual(self._main()[0], 0)
+
+    def test_compare_has_no_engine_option(self):
+        errors = io.StringIO()
+        with redirect_stderr(errors), self.assertRaises(SystemExit) as caught:
+            self._main("--engine", "novel_engine")
+        self.assertEqual(caught.exception.code, 2)
+        self.assertIn("unrecognized arguments: --engine novel_engine", errors.getvalue())
+
+    def test_a_set_built_by_the_removed_engine_is_compared(self):
+        shutil.rmtree(self.out / "reference")
+        self.assertEqual({item["engine"] for item in self._build()["chapters"]}, {"novel_engine"})
+        mark_built_by(self.out / "reference", "novel_pipeline")
+        summary = self._compare()
+        self.assertEqual((summary["engine"], summary["reference_engines"]), ("novel_engine", ["novel_pipeline"]))
+        self.assertEqual((summary["matched"], summary["mismatches"]), (2, []))
 
     def test_a_lost_recording_is_a_mismatch(self):
         shutil.rmtree(self.run_dir / "trace")
@@ -389,10 +409,11 @@ class CompareTests(unittest.TestCase):
         commit = self._commit(-1)
         write_glossary_term(self.novel_root / "01_Glossary", "lantern", "โคมไฟ")  # changes the prompts of ch001 only
         self._commit(1)
+        mark_built_by(self.out / "reference", "novel_engine")  # or it could not be built again
         inputs = {item["chapter_id"]: item["inputs"] for item in self._build("auto", replace=True)["chapters"]}
         self.assertEqual(inputs, {"ch001": commit, "ch002": "worktree"})
         shutil.rmtree(self.data_root / ".git")
-        self.assertEqual(self._compare()["mismatches"], [])
+        self.assertEqual(self._compare(allow_same_engine=True)["mismatches"], [])
         for chapter_id, expected in inputs.items():
             stored = json.loads((self.candidate / chapter_id / "chapter.json").read_text(encoding="utf-8"))
             self.assertEqual(stored["inputs"], expected)
@@ -459,7 +480,7 @@ class CompareTests(unittest.TestCase):
                                   "compared: 2\nmatched: 2\nmismatches: 0\n")
         self._edit_json(self.reference / "ch002/chapter.json", error="another message")
         with self._changed_output():
-            code, printed = self._main("--engine", "novel_engine")
+            code, printed = self._main()
         self.assertEqual(code, 4)
         ids = f"{self.fixture.novel_id} {self.fixture.run_id}"
         for expected in ("compared: 2", "matched: 0", "mismatches: 2", f"{ids} ch001: staged_sha256",

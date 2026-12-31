@@ -59,7 +59,7 @@ def resolve_chapter_output_title(
     if _requires_thai_title_sidecar(config, chapter_source):
         raise RuntimeError(
             f"Missing Thai title sidecar for {chapter_id}: {source_title}. "
-            "Run scripts/translate_chapter_titles.py for this range before final assembly."
+            "Run the translate-titles command for this range before final assembly."
         )
 
     if source_title and not _contains_han(source_title):
@@ -69,7 +69,7 @@ def resolve_chapter_output_title(
     if source_title and _contains_han(source_title) and _has_named_chinese_chapter_title(source_title):
         raise RuntimeError(
             f"Missing translated chapter title sidecar for {chapter_id}. "
-            "Run scripts/translate_chapter_titles.py for this range before final assembly."
+            "Run the translate-titles command for this range before final assembly."
         )
 
     chapter_number = _chapter_number_from_title(source_title) or chapter_number_from_id(chapter_id)

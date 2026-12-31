@@ -19,8 +19,8 @@ from typing import Any
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from novel_pipeline.providers.base import _run_provider_process  # noqa: E402
-from novel_pipeline.providers.trace import redact_secrets  # noqa: E402
+from novel_engine.providers.base import _run_provider_process  # noqa: E402
+from novel_engine.providers.trace import redact_secrets  # noqa: E402
 
 
 MODELS = {

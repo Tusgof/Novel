@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from collections import Counter
+import json
 import os
 from pathlib import Path
 import shutil
@@ -10,14 +12,14 @@ import time
 import unittest
 from unittest.mock import patch
 
+from novel_engine import config as engine_config
 from novel_engine.replay.chapter_replay import replay_chapter
 from novel_engine.replay.engines import load_engine
 from novel_engine.replay.fake_provider import ReplayProvider
 from novel_engine.replay.sandbox import build_sandbox, commit_before
-from novel_pipeline import lean
-from novel_pipeline.config import load_app_config
-from tests.replay_fixture import build_recorded_fixture, write_glossary_term
-from tests.support import CONFIGS, ROOT, snapshot
+from novel_engine.run import batch
+from tests.replay_fixture import NOVEL_FOLDER, build_recorded_fixture, write_glossary_term
+from tests.support import CONFIGS, PinnedTestCase, ROOT, routed_models, setting_masks, snapshot
 
 
 class TemporaryDirectoryTestCase(unittest.TestCase):
@@ -38,10 +40,20 @@ class SnapshotTests(TemporaryDirectoryTestCase):
         self.assertEqual(set(snapshot(self.tmp, skip=self.tmp / "work/out")), {"file", "stray/"})
 
 
+class LoadEngineTests(unittest.TestCase):
+    def test_the_removed_engine_is_named_in_the_error(self):
+        with self.assertRaises(ValueError) as caught:
+            load_engine("novel_pipeline")
+        self.assertEqual(str(caught.exception), "The old engine novel_pipeline was removed; "
+                                                "entries it built can still be compared, not rebuilt.")
+        with self.assertRaisesRegex(ValueError, r"\AUnknown engine: other\Z"):
+            load_engine("other")
+
+
 class ChapterReplayTests(TemporaryDirectoryTestCase):
     def setUp(self):
         super().setUp()
-        self.engine = load_engine("novel_pipeline")
+        self.engine = load_engine("novel_engine")
         self.fixture = build_recorded_fixture(self.tmp / "data", self.engine)
         self.novel_root = self.fixture.data_root / self.fixture.novel_folder
         self.run_dir = self.novel_root / "04_Work/_lean_runs" / self.fixture.run_id
@@ -113,7 +125,7 @@ class ChapterReplayTests(TemporaryDirectoryTestCase):
                          (self.run_dir / "_staged_output/ch001/ch001.md").read_bytes())
 
     def test_sentinel_crash_is_reported_as_a_blocked_engine(self):
-        with patch.object(lean, "_run_production_sentinel", side_effect=RuntimeError("no Sentinel")):
+        with patch.object(batch, "run_production_sentinel", side_effect=RuntimeError("no Sentinel")):
             outcome = self._replay("ch001")
         self.assertEqual((outcome.replayable, outcome.reason), (False, "engine_blocked:ProductionGateError"))
         self.assertEqual((outcome.status, outcome.error), ("blocked", "ProductionGateError: no Sentinel"))
@@ -229,33 +241,54 @@ class ChapterReplayTests(TemporaryDirectoryTestCase):
         self.assertNotIn(str(self.tmp), outcome.error)
 
 
-class NewEngineReplayTests(TemporaryDirectoryTestCase):
-    def _replay(self, engine_name, fixture, chapter_id, name):
-        dest = self.tmp / name / engine_name / chapter_id
+class NewEngineReplayTests(TemporaryDirectoryTestCase, PinnedTestCase):
+    def _trace_dir(self, fixture):
+        return fixture.data_root / fixture.novel_folder / "04_Work/_lean_runs" / fixture.run_id / "trace"
+
+    def _recorded_prompts(self, fixture):
+        """Return every prompt of the recorded run by its hash."""
+        requests = [json.loads(path.read_text(encoding="utf-8"))["request"]
+                    for path in self._trace_dir(fixture).rglob("*.json")]
+        return {request["user_prompt_sha256"]: request["user_prompt"] for request in requests}
+
+    def _replay(self, engine, fixture, chapter_id, name):
+        dest = self.tmp / name / chapter_id
         sandbox = build_sandbox(data_root=fixture.data_root, code_root=ROOT, novel_folder=fixture.novel_folder,
                                 chapter_ids=[chapter_id], dest=dest / "ws")
-        trace_dir = fixture.data_root / fixture.novel_folder / "04_Work/_lean_runs" / fixture.run_id / "trace"
-        return replay_chapter(engine=load_engine(engine_name), sandbox=sandbox, trace_dir=trace_dir,
+        return replay_chapter(engine=engine, sandbox=sandbox, trace_dir=self._trace_dir(fixture),
                               run_id=fixture.run_id, chapter_id=chapter_id, novel_id=fixture.novel_id,
                               out_dir=dest / "out").to_dict()
 
     def test_new_engine_matches_the_old_engine_on_the_synthetic_run(self):
+        engine = load_engine("novel_engine")
+        config = engine_config.load_app_config(ROOT / NOVEL_FOLDER / ".system/config.yaml")
+        cases = []
         for name, truncated_stage in (("plain", None), ("retried", "refinement")):
-            fixture = build_recorded_fixture(
-                self.tmp / name / "data", load_engine("novel_pipeline"), truncated_stage=truncated_stage)
+            fixture = build_recorded_fixture(self.tmp / name / "data", engine, truncated_stage=truncated_stage)
+            prompts = self._recorded_prompts(fixture)
             statuses = {}
             for chapter_id in fixture.chapter_ids:
-                old = self._replay("novel_pipeline", fixture, chapter_id, name)
-                new = self._replay("novel_engine", fixture, chapter_id, name)
-                for key in ("replayable", "reason", "status", "error", "sentinel_counts", "served", "staged_sha256",
-                            "unused_records"):
-                    self.assertEqual(new[key], old[key], f"{name} {chapter_id}: {key}")
-                self.assertTrue(new["replayable"], new["reason"])
-                self.assertTrue(new["served"])
-                self.assertEqual(new["unused_records"], 0)
-                self.assertEqual(bool(new["staged_sha256"]), new["status"] == "promoted")
-                statuses[chapter_id] = new["status"]
+                outcome = self._replay(engine, fixture, chapter_id, name)
+                self.assertTrue(outcome["replayable"], outcome["reason"])
+                self.assertTrue(outcome["served"])
+                self.assertEqual(outcome["unused_records"], 0)
+                self.assertEqual(bool(outcome["staged_sha256"]), outcome["status"] == "promoted")
+                statuses[chapter_id] = outcome["status"]
+                asked = Counter()
+                for item in outcome["served"]:
+                    # The novel's settings decide the model. Its voice is in the refinement prompt, so that prompt
+                    # is pinned as text with the voice masked, not as a hash.
+                    stage = item["stage"]
+                    routes = routed_models(config, {"term_harvest": "term_extraction"}.get(stage, stage))
+                    self.assertEqual(item.pop("model"), routes[asked[stage]])
+                    asked[stage] += 1
+                    if stage == "refinement":
+                        item["prompt"] = prompts[item.pop("prompt_sha256")]
+                cases.append((f"{name} {chapter_id}", {key: outcome[key] for key in (
+                    "replayable", "reason", "status", "error", "sentinel_counts", "served", "staged_sha256",
+                    "unused_records")}))
             self.assertEqual(statuses, {"ch001": "promoted", "ch002": "quarantined"})
+        self.assert_pinned(cases, setting_masks(config))
 
 
 class SandboxTests(TemporaryDirectoryTestCase):
@@ -298,7 +331,7 @@ class SandboxTests(TemporaryDirectoryTestCase):
             with self.subTest(novel_folder):
                 sandbox = build_sandbox(data_root=ROOT, code_root=ROOT, novel_folder=novel_folder, chapter_ids=[],
                                         dest=self.tmp / "novels" / novel_folder)
-                config = load_app_config(sandbox.config_path)
+                config = engine_config.load_app_config(sandbox.config_path)
                 self.assertEqual(config.workspace.root, sandbox.novel_root)
 
     def test_untracked_files_and_the_present_state_come_from_disk(self):

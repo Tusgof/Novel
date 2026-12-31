@@ -1,18 +1,12 @@
 # Glossary
 
-**What.** Each novel keeps its glossary in its local `01_Glossary/`. Terms are scanned from chapters, proposed with evidence, reviewed, and approved; only approved terms are projected into the literal pass.
+**What.** Each novel keeps its glossary in its local `01_Glossary/`. Terms are harvested from translated chapters, proposed with evidence, reviewed, and approved; only approved terms are projected into the literal pass.
 
 **How the owner asks.** Usually as part of translation or repair; directly as "ตรวจ glossary …" or an audit request (`NOVEL_OPERATOR_GUIDE.md` §5).
 
-**Drive it.**
-```
-python -m novel_pipeline.cli --config "<Novel>/.system/config.yaml" scan-terms --help
-python -m novel_pipeline.cli --config "<Novel>/.system/config.yaml" approve-terms --chapter-id ch211
-python -m novel_pipeline.cli --config "<Novel>/.system/config.yaml" report glossary-conflicts --help
-python -m novel_pipeline.cli --config "<Novel>/.system/config.yaml" report glossary-guard --help
-```
+**Drive it.** Harvested terms are in the run's `<Novel>/04_Work/_lean_runs/<run-id>/<chapter>/glossary_proposed.json`; approving one means creating its note in the novel's `01_Glossary/` (or editing the note if one exists), a Markdown file whose frontmatter sets `original_term`, `thai_term`, `category` and `status: approved`. Copy `category` from the proposal: it decides how serious a missing term is at the Sentinel gate.
 
-**Verify.** `report glossary-conflicts` shows no unresolved conflict for the terms you touched; `report glossary-guard` passes for the affected chapters.
+**Verify.** Sentinel reports no rejected variant and no missing approved term for the affected chapters ([quality-gates.md](quality-gates.md)).
 
 **Gotchas.**
 - Agents propose; the owner approves. Never promote `proposed` terms to approved on your own.

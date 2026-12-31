@@ -1,6 +1,6 @@
 # Novel Feature Map
 
-One line per feature: what it is and where its details live. Commands assume the repository root as the working directory; the pipeline entry point is `python -m novel_pipeline.cli` (installed as `novel-pipeline`, defined in `novel_pipeline/cli.py`). Registered novels are listed in `00_Config/novel_registry.json`.
+One line per feature: what it is and where its details live. Commands assume the repository root as the working directory; the pipeline entry point is `novel-pipeline` (defined in `novel_engine/cli.py`). Without installing the package, `python3 -m novel_engine` run from the repository root takes the same arguments. Registered novels are listed in `00_Config/novel_registry.json`.
 
 | Feature | What it does | Details |
 |:--|:--|:--|
@@ -10,7 +10,7 @@ One line per feature: what it is and where its details live. Commands assume the
 | Quality gates | Output guardrails and Sentinel on the touched scope | [quality-gates.md](quality-gates.md) |
 | Publish to MoonRead | Regenerate reader content from verified output and verify the reader build | [moonread-publish.md](moonread-publish.md) |
 | Set up a new novel | Scaffold, fetch raw source, pilot the voice | [new-novel-setup.md](new-novel-setup.md) |
-| Preflight, status, recovery | Readiness checks, run status, resuming interrupted runs, reports | [preflight-status-recovery.md](preflight-status-recovery.md) |
+| Preflight, status, recovery | Readiness checks, run status, resuming interrupted runs | [preflight-status-recovery.md](preflight-status-recovery.md) |
 | Provider and Worker routing | Verify OpenCode Go model/variant assignments and transport without changing output | [provider-routing.md](provider-routing.md) |
 | Reader snapshot and escaped defects | Derived state, evidence search, incident measurement and reproducibility limits | [workspace-health.md](workspace-health.md) |
 

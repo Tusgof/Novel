@@ -7,7 +7,9 @@ from collections import defaultdict
 import json
 from pathlib import Path
 import re
+import subprocess
 import tempfile
+import tomllib
 import unittest
 from unittest.mock import patch
 
@@ -42,6 +44,32 @@ class LayoutTests(unittest.TestCase):
             for token in ("novel_pipeline", "os.name", "RunLedger", "msvcrt", "taskkill", "powershell", "sys.platform"):
                 self.assertNotIn(token, text, f"{path}: {token}")
 
+    def test_no_tracked_python_file_imports_the_old_engine(self):
+        listed = subprocess.run(
+            ["git", "ls-files", "-z", "*.py"], cwd=ROOT, capture_output=True, check=True).stdout
+        pattern = re.compile(r"^\s*(from|import)\s+novel_pipeline\b", re.MULTILINE)
+        offenders = [
+            name for name in listed.decode("utf-8").split("\0")
+            if name and (ROOT / name).is_file() and pattern.search((ROOT / name).read_text(encoding="utf-8"))
+        ]
+        self.assertEqual(offenders, [])
+
+    def test_the_old_package_is_gone(self):
+        # Git leaves ignored __pycache__ folders behind, so look for source files, not for the folders.
+        self.assertEqual(list((ROOT / "novel_pipeline").rglob("*.py")), [])
+        self.assertEqual(list((ROOT / "Deep Sea Embers" / "novel_pipeline").rglob("*.py")), [])
+        project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+        self.assertEqual(project["tool"]["setuptools"]["packages"]["find"]["include"], ["novel_engine*"])
+
+    def test_guides_do_not_point_at_the_old_engine(self):
+        guides = [ROOT / "ARCHITECTURE.md", ROOT / "NOVEL_OPERATOR_GUIDE.md", ROOT / "README.md",
+                  *sorted((ROOT / ".agents" / "skills").rglob("*.md"))]
+        gone = ("novel_pipeline", "inspect-block", "rerun-block", "scan-terms", "approve-terms",
+                "test_translation.py", "novel_engine.cli")
+        found = [(path.relative_to(ROOT).as_posix(), word) for path in guides
+                 for word in gone if word in path.read_text(encoding="utf-8")]
+        self.assertEqual(found, [])
+
     def test_only_novel_rules_names_a_novel(self):
         engine = ROOT / "novel_engine"
         registry = json.loads((ROOT / "00_Config/novel_registry.json").read_text(encoding="utf-8"))
@@ -57,9 +85,8 @@ class LayoutTests(unittest.TestCase):
                 self.assertNotIn(novel_id, text, f"{path}: {novel_id}")
 
     def test_no_unreferenced_top_level_names(self):
-        # scripts/opencode_provider_shim.py will call the two provider helpers
+        # scripts/opencode_provider_shim.py calls the two provider helpers
         allowed = {"main", "_run_provider_process", "redact_secrets"}
-        allowed |= {"AppPaths", "load_workspace_config"}  # aliases ported from the old engine, kept so far
         engine = ROOT / "novel_engine"
         mentions = defaultdict(set)  # word -> the (path, line) places that contain it
         definitions = defaultdict(set)  # top-level name -> the places its definitions cover
