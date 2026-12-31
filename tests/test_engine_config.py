@@ -125,6 +125,7 @@ class ConfigTests(unittest.TestCase):
                 self.assertTrue(helpers)
                 for helper in helpers:
                     self.assertTrue(Path(helper).is_file(), helper)
+                    self.assertEqual(Path(helper).parent, ROOT / "scripts", helper)
 
     def test_novel_under_novels_folder_resolves_shared_helper(self):
         novel = ROOT / "One Hit Kill Swordmaster"

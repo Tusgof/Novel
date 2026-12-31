@@ -36,4 +36,4 @@ Horror-system cover. A young exhausted game developer stands in a decayed opera 
 
 - Let Claude place typography in MoonRead or create separate text overlays.
 - Do not add title text directly into these PNGs unless making a new derivative.
-- Keep these as source cover candidates; copy into `reader-web/public/images/` only after final selection.
+- Keep these as source cover candidates; copy into `MoonRead/public/images/` only after final selection.

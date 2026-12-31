@@ -61,6 +61,16 @@ class LayoutTests(unittest.TestCase):
         project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
         self.assertEqual(project["tool"]["setuptools"]["packages"]["find"]["include"], ["novel_engine*"])
 
+    def test_novel_folders_hold_no_code(self):
+        registry = json.loads((ROOT / "00_Config/novel_registry.json").read_text(encoding="utf-8"))
+        folders = [novel["folder"] for novel in registry["novels"]]
+        self.assertEqual(len(folders), 9)
+        listed = subprocess.run(["git", "ls-files", "-z", "--", *folders], cwd=ROOT,
+                                capture_output=True, check=True).stdout.decode("utf-8").split("\0")
+        code = [name for name in listed if name.endswith((".py", ".sh", ".mjs", ".js", ".ts", "package.json"))]
+        self.assertEqual(code, [])
+        self.assertEqual([name for name in listed if "/reader-web/" in name or "/scripts/" in name], [])
+
     def test_guides_do_not_point_at_the_old_engine(self):
         guides = [ROOT / "ARCHITECTURE.md", ROOT / "NOVEL_OPERATOR_GUIDE.md", ROOT / "README.md",
                   *sorted((ROOT / ".agents" / "skills").rglob("*.md"))]
