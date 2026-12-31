@@ -462,7 +462,7 @@ git add -A && git commit -m "Rewrite the operator guide and the architecture doc
 
 - [ ] **Step 1: ขยายเทสต์ให้ไม่ผ่าน**
 
-เพิ่ม `HERDR_WORKER_PROTOCOL.md`, `RESEARCH_LOG_FORMAT.md`, `MoonRead/README.md` และ `00_Config/language_playbooks/chinese_to_thai.md` เข้า `GUIDES` เพิ่มเทสต์:
+เพิ่ม `HERDR_WORKER_PROTOCOL.md`, `MoonRead/README.md` และ `00_Config/language_playbooks/chinese_to_thai.md` เข้า `GUIDES` ส่วน `RESEARCH_LOG_FORMAT.md` ตรวจเฉพาะสี่คำของ Windows (`powershell`, `npm.cmd`, `npx.cmd`, `$env:`) ด้วยเทสต์ `test_the_research_log_format_has_no_windows_commands` เพราะตัวอย่างชื่อโครงการ `novel_pipeline` ในไฟล์นั้นคือชื่อที่บันทึกวิจัย 33 ไฟล์ใช้อยู่ และต้องคงไว้ เพิ่มเทสต์:
 
 ```python
 def test_skill_guides_do_not_describe_the_old_engine(self):
@@ -498,7 +498,7 @@ def test_batch_guide_names_the_title_command(self):
 - [ ] **Step 4: แก้คู่มืออื่น**
 
 - `HERDR_WORKER_PROTOCOL.md`: ประโยคที่ว่า provider ล้มเฉพาะตอนแล้วไปต่อได้ แก้ให้ตรง F2; ช่วงที่ซองงานประกาศเป็นช่วงตอน ไม่มีช่วง block หรือขั้น; ผู้ตรวจตรวจหลักฐานของรอบ (F8) แทน ledger ไม่มีการแก้อื่น
-- `RESEARCH_LOG_FORMAT.md`: เส้นทางตัวอย่างที่ขึ้นต้นด้วย `novel_pipeline/` เปลี่ยนเป็นไฟล์ที่มีจริงใน `novel_engine/`; รั้วคำสั่งและตัวอย่างเป็น `bash`; `cd (git rev-parse --show-toplevel)` เป็น `cd "$(git rev-parse --show-toplevel)"` ไม่แก้ข้อความเรื่องการ push ซึ่งขัดกับ `AGENTS.md` ให้รายงานแทน
+- `RESEARCH_LOG_FORMAT.md`: รั้วคำสั่งและตัวอย่างเป็น `bash`; ตัวอย่างชื่อโครงการ `novel_pipeline` คงไว้; `cd (git rev-parse --show-toplevel)` เป็น `cd "$(git rev-parse --show-toplevel)"` ไม่แก้ข้อความเรื่องการ push ซึ่งขัดกับ `AGENTS.md` ให้รายงานแทน
 - `MoonRead/README.md`: `npm.cmd` เป็น `npm`, `npx.cmd` เป็น `npx`, รั้วเป็น `bash`; ในหัวข้อเผยแพร่ เพิ่มหนึ่งประโยคชี้ไป `publish:verify` และคู่มือย่อย `moonread-publish.md` ไม่มีการแก้อื่น
 - `chinese_to_thai.md`: บรรทัดที่ต้องมีไฟล์ชื่อตอนให้ระบุคำสั่ง `translate-titles`; "before glossary scan" และ "rerun from the earliest broken stage" แก้ให้ตรงขั้นตอน Lean (F6)
 
